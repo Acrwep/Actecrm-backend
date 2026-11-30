@@ -593,6 +593,11 @@ router.post(
   ReportController.getAccountsReportsCounts,
 );
 router.post(
+  "/getAccountsDetailsReports",
+  verifyToken,
+  ReportController.getAccountsDetailsReports,
+);
+router.post(
   "/getTrainerPaymentsReportsCounts",
   verifyToken,
   ReportController.getTrainerPaymentsReportsCounts,

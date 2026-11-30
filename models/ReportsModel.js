@@ -5126,6 +5126,832 @@ LEFT JOIN region AS re
       throw new Error(error.message);
     }
   },
+  getAccountsDetailsReports: async (
+    user_ids,
+    start_date,
+    end_date,
+    region_id,
+    branch_id,
+    convenience_fees_type,
+  ) => {
+    try {
+      if (!start_date || !end_date) {
+        throw new Error("start_date and end_date are required");
+      }
+
+      const startDate = new Date(`${start_date}T00:00:00.000Z`);
+      const endDate = new Date(`${end_date}T00:00:00.000Z`);
+
+      if (
+        isNaN(startDate.getTime()) ||
+        isNaN(endDate.getTime()) ||
+        startDate > endDate
+      ) {
+        throw new Error("Invalid date range");
+      }
+
+      const dates = [];
+      const currentDate = new Date(startDate);
+
+      while (currentDate <= endDate) {
+        dates.push(currentDate.toISOString().slice(0, 10));
+        currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+      }
+
+      const includeConvenienceFees =
+        String(convenience_fees_type || "")
+          .trim()
+          .toLowerCase() === "yes";
+
+      const paymentAmountSql = `
+      IFNULL(SUM(pt.amount), 0)
+      ${includeConvenienceFees ? `+ IFNULL(SUM(pt.convenience_fees), 0)` : ""}
+    `;
+
+      // -----------------------------------------
+      // COMMON FILTER BUILDER
+      // -----------------------------------------
+
+      const buildFilters = (dateCondition) => {
+        const conditions = [dateCondition];
+        const params = [start_date, end_date];
+
+        if (Array.isArray(user_ids) && user_ids.length > 0) {
+          conditions.push(
+            `l.assigned_to IN (${user_ids.map(() => "?").join(",")})`,
+          );
+          params.push(...user_ids);
+        }
+
+        if (region_id) {
+          conditions.push(`re.id = ?`);
+          params.push(region_id);
+        }
+
+        if (branch_id) {
+          conditions.push(`b.id = ?`);
+          params.push(branch_id);
+        }
+
+        return {
+          where: conditions.join(" AND "),
+          params,
+        };
+      };
+
+      const joiningDateFilter = buildFilters(`
+      DATE(COALESCE(c.date_of_joining, c.created_date))
+      BETWEEN ? AND ?
+    `);
+
+      const invoiceDateFilter = buildFilters(`
+      CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?
+    `);
+
+      // -----------------------------------------
+      // 1. SALE VOLUME - DATE WISE
+      // -----------------------------------------
+
+      const saleVolumeQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+        IFNULL(SUM(pm.total_amount), 0) AS sale_volume,
+        IFNULL(SUM(pm.gst_amount), 0) AS gst_amount
+      FROM customers c
+      INNER JOIN payment_master pm
+        ON c.lead_id = pm.lead_id
+      INNER JOIN lead_master l
+        ON l.id = c.lead_id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE ${joiningDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // 2. COLLECTION - CUSTOMER JOINING DATE
+      // -----------------------------------------
+
+      const collectionQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+        (${paymentAmountSql}) AS collection
+      FROM customers c
+      INNER JOIN payment_master pm
+        ON c.lead_id = pm.lead_id
+      INNER JOIN lead_master l
+        ON l.id = c.lead_id
+      INNER JOIN payment_trans pt
+        ON pt.payment_master_id = pm.id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE
+        pt.payment_status <> 'Rejected'
+        AND ${joiningDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // 3. TOTAL COLLECTION - INVOICE DATE
+      // -----------------------------------------
+
+      const totalCollectionQuery = `
+      SELECT
+        CAST(pt.invoice_date AS DATE) AS report_date,
+        (${paymentAmountSql}) AS total_collection
+      FROM lead_master l
+      INNER JOIN customers c
+        ON c.lead_id = l.id
+      INNER JOIN payment_master pm
+        ON pm.lead_id = c.lead_id
+      INNER JOIN payment_trans pt
+        ON pt.payment_master_id = pm.id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE
+        pt.payment_status <> 'Rejected'
+        AND ${invoiceDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // 4. NEW PAYMENT - FIRST TRANSACTION
+      // -----------------------------------------
+
+      const newPaymentQuery = `
+      SELECT
+        CAST(pt.invoice_date AS DATE) AS report_date,
+        (${paymentAmountSql}) AS new_payment
+      FROM lead_master l
+      INNER JOIN customers c
+        ON c.lead_id = l.id
+      INNER JOIN payment_master pm
+        ON pm.lead_id = c.lead_id
+      INNER JOIN (
+        SELECT
+          MIN(id) AS min_id,
+          payment_master_id
+        FROM payment_trans
+        GROUP BY payment_master_id
+      ) minpm
+        ON minpm.payment_master_id = pm.id
+      INNER JOIN payment_trans pt
+        ON pt.id = minpm.min_id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE
+        pt.payment_status <> 'Rejected'
+        AND ${invoiceDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // 5. RE-PAYMENT - SUBSEQUENT TRANSACTIONS
+      // -----------------------------------------
+
+      const rePaymentQuery = `
+      SELECT
+        CAST(pt.invoice_date AS DATE) AS report_date,
+        (${paymentAmountSql}) AS re_payment
+      FROM lead_master l
+      INNER JOIN customers c
+        ON c.lead_id = l.id
+      INNER JOIN payment_master pm
+        ON pm.lead_id = c.lead_id
+      INNER JOIN payment_trans pt
+        ON pt.payment_master_id = pm.id
+      INNER JOIN (
+        SELECT
+          MIN(id) AS min_id,
+          payment_master_id
+        FROM payment_trans
+        GROUP BY payment_master_id
+      ) minpm
+        ON minpm.payment_master_id = pm.id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE
+        pt.id > minpm.min_id
+        AND pt.payment_status <> 'Rejected'
+        AND ${invoiceDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // 6. VERIFY PENDING / VERIFIED / REJECTED
+      // -----------------------------------------
+
+      const verifyQuery = `
+      SELECT
+        CAST(pt.invoice_date AS DATE) AS report_date,
+
+        IFNULL(SUM(
+          CASE
+            WHEN pt.payment_status = 'Verify Pending'
+            THEN pt.amount
+              ${
+                includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""
+              }
+            ELSE 0
+          END
+        ), 0) AS verify_pending,
+
+        IFNULL(SUM(
+          CASE
+            WHEN pt.payment_status = 'Verified'
+            THEN pt.amount
+              ${
+                includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""
+              }
+            ELSE 0
+          END
+        ), 0) AS verified,
+
+        IFNULL(SUM(
+          CASE
+            WHEN pt.payment_status = 'Rejected'
+            THEN pt.amount
+              ${
+                includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""
+              }
+            ELSE 0
+          END
+        ), 0) AS rejected
+
+      FROM customers c
+      INNER JOIN payment_master pm
+        ON c.lead_id = pm.lead_id
+      INNER JOIN lead_master l
+        ON l.id = c.lead_id
+      INNER JOIN payment_trans pt
+        ON pt.payment_master_id = pm.id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE ${invoiceDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // 7. ADMISSION TOTAL - JOINING DATE
+      // -----------------------------------------
+
+      const admissionQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+        COUNT(DISTINCT c.id) AS admission_total
+      FROM lead_master l
+      INNER JOIN customers c
+        ON c.lead_id = l.id
+      LEFT JOIN users au
+        ON l.assigned_to = au.user_id
+      LEFT JOIN branches b
+        ON au.branch_id = b.id
+      LEFT JOIN region re
+        ON b.region_id = re.id
+      WHERE ${joiningDateFilter.where}
+      GROUP BY report_date
+    `;
+
+      // -----------------------------------------
+      // COMMON USER WISE QUERY BUILDER
+      // -----------------------------------------
+
+      const buildUserWiseQuery = (
+        fromSql,
+        amountSql,
+        conditions,
+        conditionParams,
+        dateExpression,
+      ) => {
+        return {
+          query: `
+          SELECT
+            DATE(${dateExpression}) AS report_date,
+            l.assigned_to AS user_id,
+            ${amountSql} AS amount,
+            COUNT(DISTINCT c.id) AS customer_count
+          FROM ${fromSql}
+          WHERE ${conditions.join(" AND ")}
+          GROUP BY report_date, l.assigned_to
+        `,
+          params: conditionParams,
+        };
+      };
+
+      const joiningUserConditions = [
+        `DATE(COALESCE(c.date_of_joining, c.created_date)) BETWEEN ? AND ?`,
+      ];
+
+      const invoiceUserConditions = [
+        `CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?`,
+      ];
+
+      const joiningUserParams = [start_date, end_date];
+      const invoiceUserParams = [start_date, end_date];
+
+      const saleUserQuery = buildUserWiseQuery(
+        `
+        customers c
+        INNER JOIN payment_master pm
+          ON pm.lead_id = c.lead_id
+        INNER JOIN lead_master l
+          ON l.id = c.lead_id
+      `,
+        `IFNULL(SUM(pm.total_amount), 0)`,
+        joiningUserConditions,
+        joiningUserParams,
+        `COALESCE(c.date_of_joining, c.created_date)`,
+      );
+
+      const collectionUserQuery = buildUserWiseQuery(
+        `
+        customers c
+        INNER JOIN payment_master pm
+          ON pm.lead_id = c.lead_id
+        INNER JOIN lead_master l
+          ON l.id = c.lead_id
+        INNER JOIN payment_trans pt
+          ON pt.payment_master_id = pm.id
+      `,
+        paymentAmountSql,
+        [`pt.payment_status <> 'Rejected'`, ...joiningUserConditions],
+        joiningUserParams,
+        `COALESCE(c.date_of_joining, c.created_date)`,
+      );
+
+      const totalCollectionUserQuery = buildUserWiseQuery(
+        `
+        customers c
+        INNER JOIN payment_master pm
+          ON pm.lead_id = c.lead_id
+        INNER JOIN lead_master l
+          ON l.id = c.lead_id
+        INNER JOIN payment_trans pt
+          ON pt.payment_master_id = pm.id
+      `,
+        paymentAmountSql,
+        [`pt.payment_status <> 'Rejected'`, ...invoiceUserConditions],
+        invoiceUserParams,
+        `pt.invoice_date`,
+      );
+
+      const newPaymentUserQuery = buildUserWiseQuery(
+        `
+        customers c
+        INNER JOIN payment_master pm
+          ON pm.lead_id = c.lead_id
+        INNER JOIN lead_master l
+          ON l.id = c.lead_id
+        INNER JOIN (
+          SELECT
+            MIN(id) AS min_id,
+            payment_master_id
+          FROM payment_trans
+          GROUP BY payment_master_id
+        ) minpm
+          ON minpm.payment_master_id = pm.id
+        INNER JOIN payment_trans pt
+          ON pt.id = minpm.min_id
+      `,
+        paymentAmountSql,
+        [`pt.payment_status <> 'Rejected'`, ...invoiceUserConditions],
+        invoiceUserParams,
+        `pt.invoice_date`,
+      );
+
+      const rePaymentUserQuery = buildUserWiseQuery(
+        `
+        customers c
+        INNER JOIN payment_master pm
+          ON pm.lead_id = c.lead_id
+        INNER JOIN lead_master l
+          ON l.id = c.lead_id
+        INNER JOIN payment_trans pt
+          ON pt.payment_master_id = pm.id
+        INNER JOIN (
+          SELECT
+            MIN(id) AS min_id,
+            payment_master_id
+          FROM payment_trans
+          GROUP BY payment_master_id
+        ) minpm
+          ON minpm.payment_master_id = pm.id
+      `,
+        paymentAmountSql,
+        [
+          `pt.id > minpm.min_id`,
+          `pt.payment_status <> 'Rejected'`,
+          ...invoiceUserConditions,
+        ],
+        invoiceUserParams,
+        `pt.invoice_date`,
+      );
+
+      // -----------------------------------------
+      // ACTIVE SALE USERS
+      // Same user selection as existing API
+      // -----------------------------------------
+
+      let userListQuery = `
+      SELECT
+        CASE
+          WHEN su.user_id LIKE '%${CONSTANT_STATUS.CHENNAI}%'
+            THEN 'Chennai'
+          WHEN su.user_id LIKE '%${CONSTANT_STATUS.BANGALORE}%'
+            THEN 'Bangalore'
+          WHEN su.user_id LIKE '%${CONSTANT_STATUS.ONLINE}%'
+            THEN 'Hub'
+        END AS region_name,
+
+        r.id AS region_id,
+        b.id AS branch_id,
+        b.name AS branch_name,
+        su.user_id,
+        su.view_user_id,
+        su.user_name
+
+      FROM users su
+      LEFT JOIN branches b
+        ON b.id = su.branch_id
+      LEFT JOIN region r
+        ON r.id = b.region_id
+
+      WHERE
+        JSON_CONTAINS(
+          su.roles,
+          '{"role_id": 2}',
+          '$'
+        ) = 1
+        AND su.is_active = 1
+        AND (
+          su.user_id LIKE '%${CONSTANT_STATUS.CHENNAI}%'
+          OR su.user_id LIKE '%${CONSTANT_STATUS.BANGALORE}%'
+          OR su.user_id LIKE '%${CONSTANT_STATUS.ONLINE}%'
+        )
+    `;
+
+      const userListParams = [];
+
+      if (region_id) {
+        userListQuery += ` AND r.id = ?`;
+        userListParams.push(region_id);
+      }
+
+      if (branch_id) {
+        userListQuery += ` AND b.id = ?`;
+        userListParams.push(branch_id);
+      }
+
+      userListQuery += ` ORDER BY region_name, b.id, su.user_id`;
+
+      // -----------------------------------------
+      // EXECUTE ALL QUERIES ONCE
+      // -----------------------------------------
+
+      const [
+        [saleRows],
+        [collectionRows],
+        [totalCollectionRows],
+        [newPaymentRows],
+        [rePaymentRows],
+        [verifyRows],
+        [admissionRows],
+
+        [saleUserRows],
+        [collectionUserRows],
+        [totalCollectionUserRows],
+        [newPaymentUserRows],
+        [rePaymentUserRows],
+
+        [users],
+      ] = await Promise.all([
+        pool.query(saleVolumeQuery, joiningDateFilter.params),
+        pool.query(collectionQuery, joiningDateFilter.params),
+        pool.query(totalCollectionQuery, invoiceDateFilter.params),
+        pool.query(newPaymentQuery, invoiceDateFilter.params),
+        pool.query(rePaymentQuery, invoiceDateFilter.params),
+        pool.query(verifyQuery, invoiceDateFilter.params),
+        pool.query(admissionQuery, joiningDateFilter.params),
+
+        pool.query(saleUserQuery.query, saleUserQuery.params),
+        pool.query(collectionUserQuery.query, collectionUserQuery.params),
+        pool.query(
+          totalCollectionUserQuery.query,
+          totalCollectionUserQuery.params,
+        ),
+        pool.query(newPaymentUserQuery.query, newPaymentUserQuery.params),
+        pool.query(rePaymentUserQuery.query, rePaymentUserQuery.params),
+
+        pool.query(userListQuery, userListParams),
+      ]);
+
+      // -----------------------------------------
+      // COMMON HELPERS
+      // -----------------------------------------
+
+      const getDateKey = (value) => (value ? String(value).slice(0, 10) : "");
+
+      const getDailyRow = (rows, date) =>
+        rows.find((row) => getDateKey(row.report_date) === date) || {};
+
+      const amountValue = (value) => Number(value || 0);
+
+      const formatAmount = (value) => amountValue(value).toFixed(2);
+
+      // -----------------------------------------
+      // BUILD USER CUSTOMER COUNTS
+      // -----------------------------------------
+
+      const buildUserCustomerCounts = (date, metricRows, pending = false) => {
+        const metricMap = new Map();
+
+        metricRows.forEach((item) => {
+          if (getDateKey(item.report_date) === date) {
+            metricMap.set(item.user_id, item);
+          }
+        });
+
+        const regionMap = {};
+
+        users.forEach((user) => {
+          const regionKey = user.region_name;
+
+          if (!regionKey) return;
+
+          if (!regionMap[regionKey]) {
+            regionMap[regionKey] = {
+              region: regionKey,
+              region_id: user.region_id,
+              total: 0,
+              total_customer_count: 0,
+              branches: {},
+            };
+          }
+
+          const regionData = regionMap[regionKey];
+          const branchKey = user.branch_id ?? "no_branch";
+
+          if (!regionData.branches[branchKey]) {
+            regionData.branches[branchKey] = {
+              branch_id: user.branch_id,
+              branch_name: user.branch_name,
+              total: 0,
+              customer_count: 0,
+              users: [],
+            };
+          }
+
+          const branchData = regionData.branches[branchKey];
+
+          const metric = metricMap.get(user.user_id) || {};
+
+          let amount = amountValue(metric.amount);
+          let customerCount = Number(metric.customer_count || 0);
+
+          if (pending) {
+            const collectionMetric = metricMap.get(user.user_id) || {};
+            amount =
+              amountValue(metric.sale_amount) -
+              amountValue(collectionMetric.collection_amount);
+            customerCount = Number(metric.customer_count || 0);
+          }
+
+          branchData.users.push({
+            user_id: user.user_id,
+            view_user_id: user.view_user_id,
+            user_name: user.user_name,
+            amount: amount.toFixed(2),
+          });
+
+          branchData.customer_count += customerCount;
+          regionData.total_customer_count += customerCount;
+
+          branchData.total += amount;
+          regionData.total += amount;
+        });
+
+        return Object.values(regionMap).map((region) => ({
+          ...region,
+          total: region.total.toFixed(2),
+
+          branches: Object.values(region.branches).map((branch) => ({
+            ...branch,
+            total: branch.total.toFixed(2),
+          })),
+        }));
+      };
+
+      // -----------------------------------------
+      // PENDING PAYMENT USER DATA
+      // SALE VOLUME - COLLECTION
+      // -----------------------------------------
+
+      const buildPendingUserRows = (date) => {
+        const saleMap = new Map();
+        const collectionMap = new Map();
+
+        saleUserRows.forEach((item) => {
+          if (getDateKey(item.report_date) === date) {
+            saleMap.set(item.user_id, item);
+          }
+        });
+
+        collectionUserRows.forEach((item) => {
+          if (getDateKey(item.report_date) === date) {
+            collectionMap.set(item.user_id, item);
+          }
+        });
+
+        return users.map((user) => {
+          const sale = saleMap.get(user.user_id) || {};
+          const collection = collectionMap.get(user.user_id) || {};
+
+          return {
+            ...user,
+            amount: amountValue(sale.amount) - amountValue(collection.amount),
+            customer_count: Number(sale.customer_count || 0),
+            report_date: date,
+          };
+        });
+      };
+
+      // -----------------------------------------
+      // DATE WISE RESPONSE
+      // -----------------------------------------
+
+      const dateWiseReports = dates.map((date) => {
+        const sale = getDailyRow(saleRows, date);
+        const collection = getDailyRow(collectionRows, date);
+        const totalCollection = getDailyRow(totalCollectionRows, date);
+        const newPayment = getDailyRow(newPaymentRows, date);
+        const rePayment = getDailyRow(rePaymentRows, date);
+        const verify = getDailyRow(verifyRows, date);
+        const admission = getDailyRow(admissionRows, date);
+
+        const saleVolume = amountValue(sale.sale_volume);
+        const gstAmount = amountValue(sale.gst_amount);
+        const collectionAmount = amountValue(collection.collection);
+        const totalCollectionAmount = amountValue(
+          totalCollection.total_collection,
+        );
+
+        const pendingPayment = saleVolume - collectionAmount;
+
+        const pendingUserRows = buildPendingUserRows(date);
+
+        const pendingUserCounts = (() => {
+          const regionMap = {};
+
+          pendingUserRows.forEach((item) => {
+            const regionKey = item.region_name;
+
+            if (!regionKey) return;
+
+            if (!regionMap[regionKey]) {
+              regionMap[regionKey] = {
+                region: regionKey,
+                region_id: item.region_id,
+                total: 0,
+                total_customer_count: 0,
+                branches: {},
+              };
+            }
+
+            const regionData = regionMap[regionKey];
+            const branchKey = item.branch_id ?? "no_branch";
+
+            if (!regionData.branches[branchKey]) {
+              regionData.branches[branchKey] = {
+                branch_id: item.branch_id,
+                branch_name: item.branch_name,
+                total: 0,
+                customer_count: 0,
+                users: [],
+              };
+            }
+
+            const branchData = regionData.branches[branchKey];
+            const amount = amountValue(item.amount);
+            const customerCount = Number(item.customer_count || 0);
+
+            branchData.users.push({
+              user_id: item.user_id,
+              view_user_id: item.view_user_id,
+              user_name: item.user_name,
+              amount: amount.toFixed(2),
+            });
+
+            branchData.customer_count += customerCount;
+            regionData.total_customer_count += customerCount;
+            branchData.total += amount;
+            regionData.total += amount;
+          });
+
+          return Object.values(regionMap).map((region) => ({
+            ...region,
+            total: region.total.toFixed(2),
+            branches: Object.values(region.branches).map((branch) => ({
+              ...branch,
+              total: branch.total.toFixed(2),
+            })),
+          }));
+        })();
+
+        return {
+          date,
+
+          sale_volume: formatAmount(saleVolume),
+          gst_amount: formatAmount(gstAmount),
+          course_fees: formatAmount(saleVolume - gstAmount),
+
+          total_collection: formatAmount(totalCollectionAmount),
+          pending_payment: formatAmount(pendingPayment),
+
+          need_to_verify: formatAmount(verify.verify_pending),
+          verified: formatAmount(verify.verified),
+          rejected: formatAmount(verify.rejected),
+
+          new_payment: formatAmount(newPayment.new_payment),
+          re_payment: formatAmount(rePayment.re_payment),
+          collection: formatAmount(collectionAmount),
+
+          admission_total: Number(admission.admission_total || 0),
+
+          sale_volume_new: {
+            total: formatAmount(saleVolume),
+            user_customer_counts: buildUserCustomerCounts(date, saleUserRows),
+          },
+
+          total_collection_new: {
+            total: formatAmount(totalCollectionAmount),
+            user_customer_counts: buildUserCustomerCounts(
+              date,
+              totalCollectionUserRows,
+            ),
+          },
+
+          pending_payment_new: {
+            total: formatAmount(pendingPayment),
+            user_customer_counts: pendingUserCounts,
+          },
+
+          new_payment_new: {
+            total: formatAmount(newPayment.new_payment),
+            user_customer_counts: buildUserCustomerCounts(
+              date,
+              newPaymentUserRows,
+            ),
+          },
+
+          re_payment_new: {
+            total: formatAmount(rePayment.re_payment),
+            user_customer_counts: buildUserCustomerCounts(
+              date,
+              rePaymentUserRows,
+            ),
+          },
+
+          collection_new: {
+            total: formatAmount(collectionAmount),
+            user_customer_counts: buildUserCustomerCounts(
+              date,
+              collectionUserRows,
+            ),
+          },
+        };
+      });
+
+      return {
+        date_wise_reports: dateWiseReports,
+      };
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
 
   getTrainerPaymentsReportsCounts1: async (
     start_date,
