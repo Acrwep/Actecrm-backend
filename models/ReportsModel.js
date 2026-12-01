@@ -4180,6 +4180,713 @@ LIMIT 10`;
     }
   },
 
+  getAdmissionsDetailsReportsCounts: async (
+    start_date,
+    end_date,
+    user_ids,
+    branch,
+    region,
+    mode_of_class,
+  ) => {
+    try {
+      if (!start_date || !end_date) {
+        throw new Error("start_date and end_date are required");
+      }
+
+      const startDate = new Date(`${start_date}T00:00:00.000Z`);
+      const endDate = new Date(`${end_date}T00:00:00.000Z`);
+
+      if (
+        isNaN(startDate.getTime()) ||
+        isNaN(endDate.getTime()) ||
+        startDate > endDate
+      ) {
+        throw new Error("Invalid date range");
+      }
+
+      // -----------------------------------------
+      // DATE GENERATION
+      // -----------------------------------------
+
+      const dates = [];
+      const currentDate = new Date(startDate);
+
+      while (currentDate <= endDate) {
+        dates.push(currentDate.toISOString().slice(0, 10));
+        currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+      }
+
+      // -----------------------------------------
+      // COMMON HELPERS
+      // -----------------------------------------
+
+      const getDateKey = (value) => {
+        if (!value) return null;
+        return value instanceof Date
+          ? value.toISOString().slice(0, 10)
+          : String(value).slice(0, 10);
+      };
+
+      const toCount = (value) => Number(value || 0);
+
+      const getDateMap = (rows) => {
+        const map = new Map();
+
+        rows.forEach((row) => {
+          const date = getDateKey(row.report_date);
+          if (date) map.set(date, row);
+        });
+
+        return map;
+      };
+
+      const getGroupedDateMap = (rows) => {
+        const map = new Map();
+
+        rows.forEach((row) => {
+          const date = getDateKey(row.report_date);
+
+          if (!date) return;
+
+          if (!map.has(date)) {
+            map.set(date, []);
+          }
+
+          map.get(date).push(row);
+        });
+
+        return map;
+      };
+
+      // -----------------------------------------
+      // COMMON DATE FILTER
+      // -----------------------------------------
+
+      const joiningDateCondition = `
+      DATE(COALESCE(c.date_of_joining, c.created_date))
+      BETWEEN ? AND ?
+    `;
+
+      const invoiceDateCondition = `
+      CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?
+    `;
+
+      // -----------------------------------------
+      // 1. ADMISSION BUCKET QUERY
+      // Same joins, conditions and calculations
+      // -----------------------------------------
+
+      let bucketCountQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+
+        COUNT(*) AS total_count,
+
+        SUM(CASE WHEN cm.name = 'Online' THEN 1 ELSE 0 END) AS online_mode,
+
+        SUM(CASE WHEN cm.name = 'Classroom' THEN 1 ELSE 0 END) AS classroom_mode,
+
+        IFNULL(SUM(CASE WHEN l.lead_type_id = 1 THEN 1 ELSE 0 END), 0) AS \`call\`,
+        IFNULL(SUM(CASE WHEN l.lead_type_id = 2 THEN 1 ELSE 0 END), 0) AS direct,
+        IFNULL(SUM(CASE WHEN l.lead_type_id = 3 THEN 1 ELSE 0 END), 0) AS live_chat,
+        IFNULL(SUM(CASE WHEN l.lead_type_id = 4 THEN 1 ELSE 0 END), 0) AS website,
+        IFNULL(SUM(CASE WHEN l.lead_type_id = 5 THEN 1 ELSE 0 END), 0) AS smo,
+        IFNULL(SUM(CASE WHEN l.lead_type_id = 6 THEN 1 ELSE 0 END), 0) AS reference,
+
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 1 THEN 1 ELSE 0 END), 0) AS ivr,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 2 THEN 1 ELSE 0 END), 0) AS branch,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 3 THEN 1 ELSE 0 END), 0) AS enquiry_form,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 4 THEN 1 ELSE 0 END), 0) AS whatsapp_website,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 5 THEN 1 ELSE 0 END), 0) AS instant_form,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 6 THEN 1 ELSE 0 END), 0) AS call_sub,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 7 THEN 1 ELSE 0 END), 0) AS whatsapp_smo,
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 8 THEN 1 ELSE 0 END), 0) AS google_ads
+
+      FROM customers AS c
+
+      INNER JOIN technologies AS t
+        ON t.id = c.enrolled_course
+
+      INNER JOIN lead_master AS l
+        ON l.id = c.lead_id
+
+      LEFT JOIN users AS su
+        ON su.user_id = l.assigned_to
+
+      LEFT JOIN class_mode AS cm
+        ON c.mode_of_class = cm.id
+
+      LEFT JOIN branches AS b
+        ON su.branch_id = b.id
+
+      LEFT JOIN region AS r
+        ON b.region_id = r.id
+
+      LEFT JOIN (
+        SELECT
+          MAX(id) AS trainer_map_id,
+          customer_id
+        FROM trainer_mapping
+        GROUP BY customer_id
+      ) AS latest_map
+        ON latest_map.customer_id = c.id
+
+      LEFT JOIN trainer_mapping AS map
+        ON map.id = latest_map.trainer_map_id
+
+      LEFT JOIN trainer AS tr
+        ON tr.id = map.trainer_id
+
+      LEFT JOIN (
+        SELECT
+          MAX(ticket_id) AS max_ticket_id,
+          raised_by_id
+        FROM tickets
+        WHERE raised_by_role IN ('Student', 'Customer')
+        GROUP BY raised_by_id
+      ) AS latest_tickets
+        ON latest_tickets.raised_by_id = c.id
+
+      LEFT JOIN tickets AS ti
+        ON ti.ticket_id = latest_tickets.max_ticket_id
+
+      WHERE ${joiningDateCondition}
+    `;
+
+      const bucketParams = [start_date, end_date];
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        bucketCountQuery += `
+        AND l.assigned_to IN (${user_ids.map(() => "?").join(", ")})
+      `;
+        bucketParams.push(...user_ids);
+      }
+
+      if (branch) {
+        bucketCountQuery += ` AND b.id = ?`;
+        bucketParams.push(branch);
+      }
+
+      if (region) {
+        bucketCountQuery += ` AND r.id = ?`;
+        bucketParams.push(region);
+      }
+
+      if (mode_of_class) {
+        bucketCountQuery += ` AND cm.name = ?`;
+        bucketParams.push(mode_of_class);
+      }
+
+      bucketCountQuery += `
+      GROUP BY report_date
+      ORDER BY report_date
+    `;
+
+      // -----------------------------------------
+      // 2. LEADS COUNT QUERY
+      // Date based on l.created_date
+      // -----------------------------------------
+
+      let leadcountsQuery = `
+      SELECT
+        DATE(l.created_date) AS report_date,
+        COUNT(l.id) AS all_leads
+
+      FROM lead_master AS l
+
+      LEFT JOIN users AS au
+        ON au.user_id = l.assigned_to
+
+      LEFT JOIN branches AS brss
+        ON brss.id = l.assigned_branch_id
+
+      LEFT JOIN region AS regn
+        ON regn.id = brss.region_id
+
+      LEFT JOIN branches AS aub
+        ON aub.id = au.branch_id
+
+      LEFT JOIN region AS aur
+        ON aur.id = aub.region_id
+
+      LEFT JOIN customers AS c
+        ON c.lead_id = l.id
+
+      LEFT JOIN (
+        SELECT
+          lead_id,
+          MAX(id) AS max_id,
+          MAX(CASE WHEN is_updated = 1 THEN id END) AS max_updated_id
+        FROM lead_follow_up_history
+        GROUP BY lead_id
+      ) AS max_lh
+        ON max_lh.lead_id = l.id
+
+      LEFT JOIN lead_follow_up_history AS lh
+        ON lh.id = max_lh.max_id
+
+      LEFT JOIN lead_follow_up_history AS luh
+        ON luh.id = max_lh.max_updated_id
+
+      LEFT JOIN lead_action AS ula
+        ON ula.id = luh.lead_action_id
+
+      LEFT JOIN communication_master AS cm
+        ON luh.communication_status = cm.id
+
+      LEFT JOIN contact_mode AS cm1
+        ON luh.contact_mode = cm1.id
+
+      LEFT JOIN lead_status AS ls
+        ON ls.id = l.lead_status_id
+
+      LEFT JOIN technologies AS pt
+        ON pt.id = l.primary_course_id
+
+      WHERE
+        l.created_date >= ?
+        AND l.created_date < DATE_ADD(?, INTERVAL 1 DAY)
+    `;
+
+      const leadParams = [start_date, end_date];
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        leadcountsQuery += `
+        AND l.assigned_to IN (${user_ids.map(() => "?").join(", ")})
+        AND (
+          IFNULL(l.is_reassigned, 0) = 0
+          OR (
+            l.is_reassigned = 1
+            AND l.is_acknowledged = 1
+          )
+        )
+      `;
+        leadParams.push(...user_ids);
+      }
+
+      if (branch) {
+        leadcountsQuery += ` AND l.assigned_branch_id = ?`;
+        leadParams.push(branch);
+      }
+
+      if (region) {
+        leadcountsQuery += ` AND regn.id = ?`;
+        leadParams.push(region);
+      }
+
+      leadcountsQuery += `
+      GROUP BY report_date
+      ORDER BY report_date
+    `;
+
+      // -----------------------------------------
+      // 3. COURSE QUERY
+      // -----------------------------------------
+
+      let courseQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+        t.id AS course_id,
+        t.name AS course_name,
+        COUNT(DISTINCT c.id) AS customer_count
+
+      FROM customers AS c
+
+      INNER JOIN technologies AS t
+        ON t.id = c.enrolled_course
+
+      INNER JOIN lead_master AS l
+        ON l.id = c.lead_id
+
+      LEFT JOIN class_mode AS cm
+        ON c.mode_of_class = cm.id
+
+      LEFT JOIN users AS su
+        ON su.user_id = l.assigned_to
+
+      LEFT JOIN branches AS b
+        ON su.branch_id = b.id
+
+      LEFT JOIN region AS r
+        ON b.region_id = r.id
+
+      WHERE ${joiningDateCondition}
+    `;
+
+      const courseParams = [start_date, end_date];
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        courseQuery += `
+        AND l.assigned_to IN (${user_ids.map(() => "?").join(", ")})
+      `;
+        courseParams.push(...user_ids);
+      }
+
+      if (branch) {
+        courseQuery += ` AND b.id = ?`;
+        courseParams.push(branch);
+      }
+
+      if (region) {
+        courseQuery += ` AND r.id = ?`;
+        courseParams.push(region);
+      }
+
+      if (mode_of_class) {
+        courseQuery += ` AND cm.name = ?`;
+        courseParams.push(mode_of_class);
+      }
+
+      courseQuery += `
+      GROUP BY
+        report_date,
+        t.id,
+        t.name
+      ORDER BY
+        report_date,
+        customer_count DESC
+    `;
+
+      // -----------------------------------------
+      // 4. COURSE COMPANY QUERY
+      // Same as existing: date filter only
+      // -----------------------------------------
+
+      const courseCompanyQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+        t.id AS course_id,
+        t.name AS course_name,
+        COUNT(DISTINCT c.id) AS customer_count
+
+      FROM customers AS c
+
+      INNER JOIN technologies AS t
+        ON t.id = c.enrolled_course
+
+      INNER JOIN lead_master AS l
+        ON l.id = c.lead_id
+
+      LEFT JOIN class_mode AS cm
+        ON c.mode_of_class = cm.id
+
+      LEFT JOIN users AS su
+        ON su.user_id = l.assigned_to
+
+      LEFT JOIN branches AS b
+        ON su.branch_id = b.id
+
+      LEFT JOIN region AS r
+        ON b.region_id = r.id
+
+      WHERE ${joiningDateCondition}
+
+      GROUP BY
+        report_date,
+        t.id,
+        t.name
+
+      ORDER BY
+        report_date,
+        customer_count DESC
+    `;
+
+      const courseCompanyParams = [start_date, end_date];
+
+      // -----------------------------------------
+      // 5. USER CUSTOMER COUNT QUERY
+      // Same active Sale user and mode conditions
+      // -----------------------------------------
+
+      let userCustomerCountQuery = `
+      SELECT
+        DATE(COALESCE(c.date_of_joining, c.created_date)) AS report_date,
+
+        CASE
+          WHEN su.user_id LIKE '%${CONSTANT_STATUS.CHENNAI}%'
+            THEN 'Chennai'
+          WHEN su.user_id LIKE '%${CONSTANT_STATUS.BANGALORE}%'
+            THEN 'Bangalore'
+          WHEN su.user_id LIKE '%${CONSTANT_STATUS.ONLINE}%'
+            THEN 'Hub'
+        END AS region_name,
+
+        r.id AS region_id,
+        b.id AS branch_id,
+        b.name AS branch_name,
+        su.user_id,
+        su.view_user_id,
+        su.user_name,
+
+        COUNT(DISTINCT c.id) AS customer_count
+
+      FROM users AS su
+
+      LEFT JOIN branches AS b
+        ON b.id = su.branch_id
+
+      LEFT JOIN region AS r
+        ON r.id = b.region_id
+
+      LEFT JOIN lead_master AS l
+        ON l.assigned_to = su.user_id
+
+      LEFT JOIN customers AS c
+        ON c.lead_id = l.id
+        AND ${joiningDateCondition}
+        ${
+          mode_of_class
+            ? `AND c.mode_of_class = (
+                SELECT id
+                FROM class_mode
+                WHERE name = ?
+              )`
+            : ""
+        }
+
+      WHERE
+        JSON_CONTAINS(
+          su.roles,
+          '{"role_id": 2}',
+          '$'
+        ) = 1
+
+        AND su.is_active = 1
+    `;
+
+      const userCustomerParams = [start_date, end_date];
+
+      if (mode_of_class) {
+        userCustomerParams.push(mode_of_class);
+      }
+
+      if (branch) {
+        userCustomerCountQuery += ` AND b.id = ?`;
+        userCustomerParams.push(branch);
+      }
+
+      if (region) {
+        userCustomerCountQuery += ` AND r.id = ?`;
+        userCustomerParams.push(region);
+      }
+
+      userCustomerCountQuery += `
+      AND (
+        su.user_id LIKE '%${CONSTANT_STATUS.CHENNAI}%'
+        OR su.user_id LIKE '%${CONSTANT_STATUS.BANGALORE}%'
+        OR su.user_id LIKE '%${CONSTANT_STATUS.ONLINE}%'
+      )
+
+      GROUP BY
+        report_date,
+        region_name,
+        r.id,
+        b.id,
+        b.name,
+        su.user_id,
+        su.view_user_id,
+        su.user_name
+
+      ORDER BY
+        report_date,
+        region_name,
+        b.id,
+        su.user_id
+    `;
+
+      // -----------------------------------------
+      // EXECUTE ALL QUERIES ONCE
+      // -----------------------------------------
+
+      const [
+        bucketResult,
+        leadsResult,
+        courseResult,
+        courseCompanyResult,
+        userCustomerResult,
+      ] = await Promise.all([
+        pool.query(bucketCountQuery, bucketParams),
+        pool.query(leadcountsQuery, leadParams),
+        pool.query(courseQuery, courseParams),
+        pool.query(courseCompanyQuery, courseCompanyParams),
+        pool.query(userCustomerCountQuery, userCustomerParams),
+      ]);
+
+      const bucketRows = bucketResult[0] || [];
+      const leadsRows = leadsResult[0] || [];
+      const courseRows = courseResult[0] || [];
+      const courseCompanyRows = courseCompanyResult[0] || [];
+      const userRows = userCustomerResult[0] || [];
+
+      // -----------------------------------------
+      // DATE MAPS
+      // -----------------------------------------
+
+      const bucketMap = getDateMap(bucketRows);
+      const leadsMap = getDateMap(leadsRows);
+
+      const courseMap = getGroupedDateMap(courseRows);
+      const courseCompanyMap = getGroupedDateMap(courseCompanyRows);
+      const userDateMap = getGroupedDateMap(userRows);
+
+      // -----------------------------------------
+      // UNIQUE ACTIVE SALE USERS
+      // Includes users with zero customers
+      // -----------------------------------------
+
+      const userMap = new Map();
+
+      userRows.forEach((item) => {
+        if (!userMap.has(item.user_id)) {
+          userMap.set(item.user_id, {
+            region_name: item.region_name,
+            region_id: item.region_id,
+            branch_id: item.branch_id,
+            branch_name: item.branch_name,
+            user_id: item.user_id,
+            view_user_id: item.view_user_id,
+            user_name: item.user_name,
+          });
+        }
+      });
+
+      const activeUsers = Array.from(userMap.values());
+
+      // -----------------------------------------
+      // USER CUSTOMER HIERARCHY BUILDER
+      // -----------------------------------------
+
+      const buildUserCustomerCounts = (date) => {
+        const dailyRows = userDateMap.get(date) || [];
+
+        const countMap = new Map();
+
+        dailyRows.forEach((item) => {
+          countMap.set(item.user_id, Number(item.customer_count || 0));
+        });
+
+        const regionMap = {};
+
+        activeUsers.forEach((item) => {
+          const regionKey = item.region_name;
+
+          if (!regionMap[regionKey]) {
+            regionMap[regionKey] = {
+              region: regionKey,
+              region_id: item.region_id,
+              total_count: 0,
+              branches: {},
+            };
+          }
+
+          const regionData = regionMap[regionKey];
+          const branchKey = item.branch_id ?? "no_branch";
+
+          if (!regionData.branches[branchKey]) {
+            regionData.branches[branchKey] = {
+              branch_id: item.branch_id,
+              branch_name: item.branch_name,
+              total_count: 0,
+              users: [],
+            };
+          }
+
+          const branchData = regionData.branches[branchKey];
+          const count = countMap.get(item.user_id) || 0;
+
+          branchData.users.push({
+            user_id: item.user_id,
+            view_user_id: item.view_user_id,
+            user_name: item.user_name,
+            customer_count: count,
+          });
+
+          branchData.total_count += count;
+          regionData.total_count += count;
+        });
+
+        return Object.values(regionMap).map((regionItem) => ({
+          ...regionItem,
+          branches: Object.values(regionItem.branches),
+        }));
+      };
+
+      // -----------------------------------------
+      // DATE WISE RESPONSE
+      // -----------------------------------------
+
+      const dateWiseReports = dates.map((date) => {
+        const bucket = bucketMap.get(date) || {};
+        const lead = leadsMap.get(date) || {};
+
+        const sources = {
+          direct: toCount(bucket.direct),
+          website: toCount(bucket.website),
+          reference: toCount(bucket.reference),
+          smo: toCount(bucket.smo),
+          call: toCount(bucket.call),
+          live_chat: toCount(bucket.live_chat),
+        };
+
+        const sub_sources = {
+          branch: toCount(bucket.branch),
+          instant_form: toCount(bucket.instant_form),
+          call_sub: toCount(bucket.call_sub),
+          whatsapp_smo: toCount(bucket.whatsapp_smo),
+          enquiry_form: toCount(bucket.enquiry_form),
+          ivr: toCount(bucket.ivr),
+          whatsapp_website: toCount(bucket.whatsapp_website),
+          google_ads: toCount(bucket.google_ads),
+        };
+
+        const admission = {
+          total_count: toCount(bucket.total_count),
+          online_mode: toCount(bucket.online_mode),
+          classroom_mode: toCount(bucket.classroom_mode),
+        };
+
+        const leadsCount = {
+          all_leads: toCount(lead.all_leads),
+        };
+
+        const dailyCourses = (courseMap.get(date) || [])
+          .sort((a, b) => Number(b.customer_count) - Number(a.customer_count))
+          .slice(0, 10)
+          .map((item) => ({
+            course_id: item.course_id,
+            course_name: item.course_name,
+            customer_count: toCount(item.customer_count),
+          }));
+
+        const dailyCompanyCourses = (courseCompanyMap.get(date) || [])
+          .sort((a, b) => Number(b.customer_count) - Number(a.customer_count))
+          .slice(0, 10)
+          .map((item) => ({
+            course_id: item.course_id,
+            course_name: item.course_name,
+            customer_count: toCount(item.customer_count),
+          }));
+
+        return {
+          date,
+          admission,
+          sources,
+          sub_sources,
+          leadsCount,
+          //courseResult: dailyCourses,
+          //companies_top_10_courses: dailyCompanyCourses,
+          region_branches_usersCounts: buildUserCustomerCounts(date),
+        };
+      });
+
+      return {
+        date_wise_reports: dateWiseReports,
+      };
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
   getCustomersReportsCounts: async (
     from_date,
     to_date,

@@ -322,6 +322,31 @@ const getAdmissionsReportsCounts = async (request, response) => {
     });
   }
 };
+const getAdmissionsDetailsReportsCounts = async (request, response) => {
+  const { start_date, end_date, user_ids, branch, region, mode_of_class } =
+    request.body;
+
+  try {
+    const result = await ReportModel.getAdmissionsDetailsReportsCounts(
+      start_date,
+      end_date,
+      user_ids,
+      branch,
+      region,
+      mode_of_class,
+    );
+
+    return response.status(200).send({
+      message: "Admissions date wise reports fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return response.status(500).send({
+      message: "Error while fetching admissions date wise reports",
+      details: error.message,
+    });
+  }
+};
 
 const getCustomersReportsCounts = async (request, response) => {
   const { from_date, to_date, user_ids, date_type, region_id, branch_id } =
@@ -622,6 +647,7 @@ module.exports = {
   getRegionWiseFinance,
   getPreSalesReportsCounts,
   getAdmissionsReportsCounts,
+  getAdmissionsDetailsReportsCounts,
   getCustomersReportsCounts,
   getAccountsReportsCounts,
   getAccountsDetailsReports,

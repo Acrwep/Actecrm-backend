@@ -583,6 +583,11 @@ router.post(
   ReportController.getAdmissionsReportsCounts,
 );
 router.post(
+  "/getAdmissionsDetailsReportsCounts",
+  verifyToken,
+  ReportController.getAdmissionsDetailsReportsCounts,
+);
+router.post(
   "/getCustomersReportsCounts",
   verifyToken,
   ReportController.getCustomersReportsCounts,
