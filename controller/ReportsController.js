@@ -409,6 +409,7 @@ const getAccountsDetailsReports = async (request, response) => {
     region_id,
     branch_id,
     convenience_fees_type,
+    date_type,
   } = request.body;
 
   try {
@@ -419,6 +420,7 @@ const getAccountsDetailsReports = async (request, response) => {
       region_id,
       branch_id,
       convenience_fees_type,
+      date_type,
     );
 
     return response.status(200).send({

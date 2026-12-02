@@ -3968,6 +3968,7 @@ ORDER BY
 LIMIT 10`;
 
       const userCustomerCountParams = [];
+      const selectedUserIds = Array.isArray(user_ids) ? user_ids : [];
 
       let userCustomerCountQuery = `
     SELECT
@@ -4035,6 +4036,13 @@ LIMIT 10`;
 
       if (mode_of_class) {
         userCustomerCountParams.push(mode_of_class);
+      }
+
+      if (selectedUserIds.length > 0) {
+        userCustomerCountQuery += `
+    AND su.user_id IN (${selectedUserIds.map(() => "?").join(",")})
+  `;
+        userCustomerCountParams.push(...selectedUserIds);
       }
 
       if (branch) {
@@ -5394,11 +5402,14 @@ LEFT JOIN region AS re
       // COMMON USER WISE QUERY BUILDER
       // -----------------------------------------
 
+      const selectedUserIds = Array.isArray(user_ids) ? user_ids : [];
+
       const buildUserWiseQuery = (
         fromSql,
         amountSql,
         conditions,
         conditionParams = [],
+        userIds = [],
       ) => {
         let query = `
     SELECT
@@ -5462,6 +5473,10 @@ LEFT JOIN region AS re
 
         const params = [...conditionParams];
 
+        if (userIds.length) {
+          params.push(...userIds);
+        }
+
         if (region_id) {
           query += ` AND r.id = ?`;
           params.push(region_id);
@@ -5470,6 +5485,11 @@ LEFT JOIN region AS re
         if (branch_id) {
           query += ` AND b.id = ?`;
           params.push(branch_id);
+        }
+
+        if (userIds.length) {
+          query += ` AND su.user_id IN (${userIds.map(() => "?").join(", ")})`;
+          params.push(...userIds);
         }
 
         query += ` ORDER BY region_name, b.id, su.user_id`;
@@ -5589,6 +5609,7 @@ LEFT JOIN region AS re
         `IFNULL(SUM(pm.total_amount), 0)`,
         joiningDateCondition,
         joiningDateParams,
+        selectedUserIds,
       );
 
       // -----------------------------------------
@@ -5609,6 +5630,7 @@ LEFT JOIN region AS re
         paymentAmountSql,
         [`pt.payment_status <> 'Rejected'`, ...joiningDateCondition],
         joiningDateParams,
+        selectedUserIds,
       );
 
       // -----------------------------------------
@@ -5629,6 +5651,7 @@ LEFT JOIN region AS re
         paymentAmountSql,
         [`pt.payment_status <> 'Rejected'`, ...invoiceDateCondition],
         invoiceDateParams,
+        selectedUserIds,
       );
 
       // -----------------------------------------
@@ -5659,6 +5682,7 @@ LEFT JOIN region AS re
         paymentAmountSql,
         [`pt.payment_status <> 'Rejected'`, ...invoiceDateCondition],
         invoiceDateParams,
+        selectedUserIds,
       );
 
       // -----------------------------------------
@@ -5693,6 +5717,7 @@ LEFT JOIN region AS re
           ...invoiceDateCondition,
         ],
         invoiceDateParams,
+        selectedUserIds,
       );
 
       const [
@@ -5840,8 +5865,133 @@ LEFT JOIN region AS re
     region_id,
     branch_id,
     convenience_fees_type,
+    date_type,
   ) => {
     try {
+      if (!start_date || !end_date) {
+        throw new Error("start_date and end_date are required");
+      }
+
+      if (String(date_type).trim().toLowerCase() === "month") {
+        const startDate = new Date(`${start_date}T00:00:00.000Z`);
+        const endDate = new Date(`${end_date}T00:00:00.000Z`);
+
+        if (
+          isNaN(startDate.getTime()) ||
+          isNaN(endDate.getTime()) ||
+          startDate > endDate
+        ) {
+          throw new Error("Invalid date range");
+        }
+
+        const formatDate = (date) => date.toISOString().slice(0, 10);
+
+        // -----------------------------------------
+        // CUSTOM MONTH: 26TH TO 25TH
+        // -----------------------------------------
+
+        const getMonthPeriod = (date) => {
+          const d = new Date(date);
+
+          let periodStart;
+          let periodEnd;
+
+          if (d.getUTCDate() >= 26) {
+            periodStart = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 26),
+            );
+
+            periodEnd = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 25),
+            );
+          } else {
+            periodStart = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 26),
+            );
+
+            periodEnd = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 25),
+            );
+          }
+
+          return {
+            start_date: formatDate(periodStart),
+            end_date: formatDate(periodEnd),
+
+            month: periodEnd.toLocaleString("en-US", {
+              month: "long",
+              timeZone: "UTC",
+            }),
+
+            year: periodEnd.getUTCFullYear(),
+
+            startDateObject: periodStart,
+          };
+        };
+
+        const firstPeriod = getMonthPeriod(startDate);
+        const lastPeriod = getMonthPeriod(endDate);
+
+        const monthlyPeriods = [];
+
+        let currentPeriod = new Date(firstPeriod.startDateObject);
+
+        // -----------------------------------------
+        // GENERATE MONTH PERIODS
+        // -----------------------------------------
+
+        while (currentPeriod <= lastPeriod.startDateObject) {
+          const period = getMonthPeriod(currentPeriod);
+
+          monthlyPeriods.push({
+            start_date: period.start_date,
+            end_date: period.end_date,
+            month: period.month,
+            year: period.year,
+          });
+
+          currentPeriod = new Date(
+            Date.UTC(
+              currentPeriod.getUTCFullYear(),
+              currentPeriod.getUTCMonth() + 1,
+              26,
+            ),
+          );
+        }
+
+        // -----------------------------------------
+        // CALCULATE EACH MONTH SEPARATELY
+        // EXISTING AGGREGATE API LOGIC
+        // -----------------------------------------
+
+        const monthlyReports = await Promise.all(
+          monthlyPeriods.map(async (period) => {
+            const report = await ReportModel.getAccountsReportsCounts(
+              user_ids,
+              period.start_date,
+              period.end_date,
+              region_id,
+              branch_id,
+              convenience_fees_type,
+            );
+
+            return {
+              month: period.month,
+              year: period.year,
+
+              start_date: period.start_date,
+              end_date: period.end_date,
+
+              ...report,
+            };
+          }),
+        );
+
+        return {
+          month_wise_reports: monthlyReports,
+        };
+      }
+
       if (!start_date || !end_date) {
         throw new Error("start_date and end_date are required");
       }
@@ -6153,19 +6303,30 @@ LEFT JOIN region AS re
         conditions,
         conditionParams,
         dateExpression,
+        userIds = [],
       ) => {
+        let query = `
+    SELECT
+      DATE(${dateExpression}) AS report_date,
+      l.assigned_to AS user_id,
+      ${amountSql} AS amount,
+      COUNT(DISTINCT c.id) AS customer_count
+    FROM ${fromSql}
+    WHERE ${conditions.join(" AND ")}
+  `;
+
+        const params = [...conditionParams];
+
+        if (userIds.length > 0) {
+          query += ` AND l.assigned_to IN (${userIds.map(() => "?").join(",")})`;
+          params.push(...userIds);
+        }
+
+        query += ` GROUP BY report_date, l.assigned_to`;
+
         return {
-          query: `
-          SELECT
-            DATE(${dateExpression}) AS report_date,
-            l.assigned_to AS user_id,
-            ${amountSql} AS amount,
-            COUNT(DISTINCT c.id) AS customer_count
-          FROM ${fromSql}
-          WHERE ${conditions.join(" AND ")}
-          GROUP BY report_date, l.assigned_to
-        `,
-          params: conditionParams,
+          query,
+          params,
         };
       };
 
@@ -6192,6 +6353,7 @@ LEFT JOIN region AS re
         joiningUserConditions,
         joiningUserParams,
         `COALESCE(c.date_of_joining, c.created_date)`,
+        Array.isArray(user_ids) ? user_ids : [],
       );
 
       const collectionUserQuery = buildUserWiseQuery(
@@ -6208,6 +6370,7 @@ LEFT JOIN region AS re
         [`pt.payment_status <> 'Rejected'`, ...joiningUserConditions],
         joiningUserParams,
         `COALESCE(c.date_of_joining, c.created_date)`,
+        Array.isArray(user_ids) ? user_ids : [],
       );
 
       const totalCollectionUserQuery = buildUserWiseQuery(
@@ -6224,6 +6387,7 @@ LEFT JOIN region AS re
         [`pt.payment_status <> 'Rejected'`, ...invoiceUserConditions],
         invoiceUserParams,
         `pt.invoice_date`,
+        Array.isArray(user_ids) ? user_ids : [],
       );
 
       const newPaymentUserQuery = buildUserWiseQuery(
@@ -6248,6 +6412,7 @@ LEFT JOIN region AS re
         [`pt.payment_status <> 'Rejected'`, ...invoiceUserConditions],
         invoiceUserParams,
         `pt.invoice_date`,
+        Array.isArray(user_ids) ? user_ids : [],
       );
 
       const rePaymentUserQuery = buildUserWiseQuery(
@@ -6276,6 +6441,7 @@ LEFT JOIN region AS re
         ],
         invoiceUserParams,
         `pt.invoice_date`,
+        Array.isArray(user_ids) ? user_ids : [],
       );
 
       // -----------------------------------------
@@ -6331,6 +6497,11 @@ LEFT JOIN region AS re
       if (branch_id) {
         userListQuery += ` AND b.id = ?`;
         userListParams.push(branch_id);
+      }
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        userListQuery += ` AND su.user_id IN (${user_ids.map(() => "?").join(",")})`;
+        userListParams.push(...user_ids);
       }
 
       userListQuery += ` ORDER BY region_name, b.id, su.user_id`;
