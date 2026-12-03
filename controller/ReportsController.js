@@ -323,8 +323,15 @@ const getAdmissionsReportsCounts = async (request, response) => {
   }
 };
 const getAdmissionsDetailsReportsCounts = async (request, response) => {
-  const { start_date, end_date, user_ids, branch, region, mode_of_class } =
-    request.body;
+  const {
+    start_date,
+    end_date,
+    user_ids,
+    branch,
+    region,
+    mode_of_class,
+    date_type,
+  } = request.body;
 
   try {
     const result = await ReportModel.getAdmissionsDetailsReportsCounts(
@@ -334,6 +341,7 @@ const getAdmissionsDetailsReportsCounts = async (request, response) => {
       branch,
       region,
       mode_of_class,
+      date_type,
     );
 
     return response.status(200).send({

@@ -4195,10 +4195,131 @@ LIMIT 10`;
     branch,
     region,
     mode_of_class,
+    date_type,
   ) => {
     try {
       if (!start_date || !end_date) {
         throw new Error("start_date and end_date are required");
+      }
+
+      if (String(date_type).trim().toLowerCase() === "month") {
+        const startDate = new Date(`${start_date}T00:00:00.000Z`);
+        const endDate = new Date(`${end_date}T00:00:00.000Z`);
+
+        if (
+          isNaN(startDate.getTime()) ||
+          isNaN(endDate.getTime()) ||
+          startDate > endDate
+        ) {
+          throw new Error("Invalid date range");
+        }
+
+        const formatDate = (date) => date.toISOString().slice(0, 10);
+
+        // -----------------------------------------
+        // CUSTOM MONTH: 26TH TO 25TH
+        // -----------------------------------------
+
+        const getMonthPeriod = (date) => {
+          const d = new Date(date);
+
+          let periodStart;
+          let periodEnd;
+
+          if (d.getUTCDate() >= 26) {
+            periodStart = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 26),
+            );
+
+            periodEnd = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 25),
+            );
+          } else {
+            periodStart = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 26),
+            );
+
+            periodEnd = new Date(
+              Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 25),
+            );
+          }
+
+          return {
+            start_date: formatDate(periodStart),
+            end_date: formatDate(periodEnd),
+
+            month: periodEnd.toLocaleString("en-US", {
+              month: "long",
+              timeZone: "UTC",
+            }),
+
+            year: periodEnd.getUTCFullYear(),
+
+            startDateObject: periodStart,
+          };
+        };
+
+        const firstPeriod = getMonthPeriod(startDate);
+        const lastPeriod = getMonthPeriod(endDate);
+
+        const monthlyPeriods = [];
+
+        let currentPeriod = new Date(firstPeriod.startDateObject);
+
+        // -----------------------------------------
+        // GENERATE MONTH PERIODS
+        // -----------------------------------------
+
+        while (currentPeriod <= lastPeriod.startDateObject) {
+          const period = getMonthPeriod(currentPeriod);
+
+          monthlyPeriods.push({
+            start_date: period.start_date,
+            end_date: period.end_date,
+            month: period.month,
+            year: period.year,
+          });
+
+          currentPeriod = new Date(
+            Date.UTC(
+              currentPeriod.getUTCFullYear(),
+              currentPeriod.getUTCMonth() + 1,
+              26,
+            ),
+          );
+        }
+
+        // -----------------------------------------
+        // CALCULATE EACH MONTH SEPARATELY
+        // EXISTING AGGREGATE API LOGIC
+        // -----------------------------------------
+
+        const monthlyReports = await Promise.all(
+          monthlyPeriods.map(async (period) => {
+            const report = await ReportModel.getAdmissionsReportsCounts(
+              period.start_date,
+              period.end_date,
+              user_ids,
+              branch,
+              region,
+              mode_of_class,
+            );
+
+            return {
+              month: period.month,
+              year: period.year,
+
+              start_date: period.start_date,
+              end_date: period.end_date,
+
+              ...report,
+            };
+          }),
+        );
+
+        return {
+          month_wise_reports: monthlyReports,
+        };
       }
 
       const startDate = new Date(`${start_date}T00:00:00.000Z`);
@@ -4666,6 +4787,11 @@ LIMIT 10`;
 
       if (mode_of_class) {
         userCustomerParams.push(mode_of_class);
+      }
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        userCustomerCountQuery += ` AND su.user_id IN (${user_ids.map(() => "?").join(",")})`;
+        userCustomerParams.push(...user_ids);
       }
 
       if (branch) {
