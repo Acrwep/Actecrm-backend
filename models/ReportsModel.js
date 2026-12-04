@@ -5324,6 +5324,304 @@ LIMIT 10`;
   WHERE pt.payment_status <> 'Rejected'
 `;
 
+      let paymentBankQuery = `
+  SELECT
+
+     IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 1 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS cash,
+ IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 2 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sbi_pos,
+  IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 3 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sbi_bank,
+  IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 4 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS upi,
+  IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 5 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS razorPay,
+  IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 6 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS razorPay_upi,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 7 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS axis_bank,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 8 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS hdfc_bank,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 9 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS tds,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 10 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS razorPay_pos,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 11 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS kotak,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 12 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS card_pos,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.paymode_id = 13 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS bank,
+
+  IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (1,12) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_cash,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id = 2 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_sbi_pos,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (3,13) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_razorPay_pos,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (4,14) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_sbi_gpay,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (5,10) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_hdfc,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (6,11) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_bandhan,
+ IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (7,16) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_razorPay,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (8,17) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_razorPay_upi,
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id = 9 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_sbi,
+
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id in (15,19,21) THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_kotak_blr,
+   
+   IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id = 18 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_sbi_blr,
+    IFNULL(
+  SUM(
+    CASE
+      WHEN pt.bank_id = 20 THEN
+        IFNULL(pt.amount, 0)
+        ${includeConvenienceFees ? `+ IFNULL(pt.convenience_fees, 0)` : ""}
+      ELSE 0
+    END
+  ),
+  0
+) AS sub_bandhan_blr
+    
+  FROM lead_master AS l
+  INNER JOIN customers AS c
+    ON c.lead_id = l.id
+  INNER JOIN payment_master AS pm
+    ON pm.lead_id = c.lead_id
+  INNER JOIN payment_trans AS pt
+    ON pt.payment_master_id = pm.id
+  LEFT JOIN users AS au
+    ON l.assigned_to = au.user_id
+  LEFT JOIN branches AS b
+    ON au.branch_id = b.id
+  LEFT JOIN region AS re
+    ON b.region_id = re.id
+  WHERE pt.payment_status <> 'Rejected'
+`;
+
       let newPaymentQuery = `
   SELECT
     (
@@ -5430,6 +5728,7 @@ LEFT JOIN region AS re
       const saleVolumeParams = [];
       const collectionParams = [];
       const totalCollectionParams = [];
+      const paymentBankParams = [];
       const verifyPendingParms = [];
       const newPaymentParam = [];
       const rePaymentParam = [];
@@ -5444,6 +5743,7 @@ LEFT JOIN region AS re
           collectionQuery += ` AND l.assigned_to IN (${placeholders})`;
 
           totalCollectionQuery += ` AND l.assigned_to IN (${placeholders})`;
+          paymentBankQuery += ` AND l.assigned_to IN (${placeholders})`;
           verfiypending += ` AND l.assigned_to IN (${placeholders})`;
           newPaymentQuery += ` AND l.assigned_to IN (${placeholders})`;
           rePaymentQuery += ` AND l.assigned_to IN (${placeholders})`;
@@ -5453,6 +5753,7 @@ LEFT JOIN region AS re
           collectionParams.push(...user_ids);
 
           totalCollectionParams.push(...user_ids);
+          paymentBankParams.push(...user_ids);
           verifyPendingParms.push(...user_ids);
           newPaymentParam.push(...user_ids);
           rePaymentParam.push(...user_ids);
@@ -5469,6 +5770,7 @@ LEFT JOIN region AS re
         AND COALESCE(c.date_of_joining, c.created_date) < DATE_ADD(?, INTERVAL 1 DAY)`;
 
         totalCollectionQuery += ` AND CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?`;
+        paymentBankQuery += ` AND CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?`;
         verfiypending += ` AND CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?`;
         newPaymentQuery += ` AND CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?`;
         rePaymentQuery += ` AND CAST(pt.invoice_date AS DATE) BETWEEN ? AND ?`;
@@ -5481,6 +5783,7 @@ LEFT JOIN region AS re
         collectionParams.push(start_date, end_date);
 
         totalCollectionParams.push(start_date, end_date);
+        paymentBankParams.push(start_date, end_date);
         verifyPendingParms.push(start_date, end_date);
         newPaymentParam.push(start_date, end_date);
         rePaymentParam.push(start_date, end_date);
@@ -5491,6 +5794,7 @@ LEFT JOIN region AS re
         saleVolumeQuery += ` AND re.id = ?`;
         collectionQuery += ` AND re.id = ?`;
         totalCollectionQuery += ` AND re.id = ?`;
+        paymentBankQuery += ` AND re.id = ?`;
         verfiypending += ` AND re.id = ?`;
         newPaymentQuery += ` AND re.id = ?`;
         rePaymentQuery += ` AND re.id = ?`;
@@ -5499,6 +5803,7 @@ LEFT JOIN region AS re
         saleVolumeParams.push(region_id);
         collectionParams.push(region_id);
         totalCollectionParams.push(region_id);
+        paymentBankParams.push(region_id);
         verifyPendingParms.push(region_id);
         newPaymentParam.push(region_id);
         rePaymentParam.push(region_id);
@@ -5510,6 +5815,7 @@ LEFT JOIN region AS re
         saleVolumeQuery += ` AND b.id = ?`;
         collectionQuery += ` AND b.id = ?`;
         totalCollectionQuery += ` AND b.id = ?`;
+        paymentBankQuery += ` AND b.id = ?`;
         verfiypending += ` AND b.id = ?`;
         newPaymentQuery += ` AND b.id = ?`;
         rePaymentQuery += ` AND b.id = ?`;
@@ -5518,6 +5824,7 @@ LEFT JOIN region AS re
         saleVolumeParams.push(branch_id);
         collectionParams.push(branch_id);
         totalCollectionParams.push(branch_id);
+        paymentBankParams.push(branch_id);
         verifyPendingParms.push(branch_id);
         newPaymentParam.push(branch_id);
         rePaymentParam.push(branch_id);
@@ -5850,6 +6157,7 @@ LEFT JOIN region AS re
         [getSaleVolume],
         [getCollection],
         [getTotalCollection],
+        [getPaymentBank],
         [getVerifyPendings],
         [getNewPayment],
         [getRepayment],
@@ -5864,6 +6172,7 @@ LEFT JOIN region AS re
         pool.query(saleVolumeQuery, saleVolumeParams),
         pool.query(collectionQuery, collectionParams),
         pool.query(totalCollectionQuery, totalCollectionParams),
+        pool.query(paymentBankQuery, paymentBankParams),
         pool.query(verfiypending, verifyPendingParms),
         pool.query(newPaymentQuery, newPaymentParam),
         pool.query(rePaymentQuery, rePaymentParam),
@@ -5946,6 +6255,36 @@ LEFT JOIN region AS re
         re_payment: parseFloat(getRepayment[0].re_payment).toFixed(2),
         collection: parseFloat(getCollection[0].collection).toFixed(2),
         admission_total: getAllcustomer[0].admission_total,
+        payments: {
+          cash: getPaymentBank[0].cash,
+          sbi_pos: getPaymentBank[0].sbi_pos,
+          sbi_bank: getPaymentBank[0].sbi_bank,
+          upi: getPaymentBank[0].upi,
+          razorPay: getPaymentBank[0].razorPay,
+          razorPay_upi: getPaymentBank[0].razorPay_upi,
+          axis_bank: getPaymentBank[0].axis_bank,
+          hdfc_bank: getPaymentBank[0].hdfc_bank,
+          tds: getPaymentBank[0].tds,
+          razorPay_pos: getPaymentBank[0].razorPay_pos,
+          kotak: getPaymentBank[0].kotak,
+          card_pos: getPaymentBank[0].card_pos,
+          bank: getPaymentBank[0].bank,
+        },
+
+        subPaymentBanks: {
+          cash: getPaymentBank[0].sub_cash,
+          sbi_pos: getPaymentBank[0].sub_sbi_pos,
+          razorPay_pos: getPaymentBank[0].sub_razorPay_pos,
+          sbi_gpay: getPaymentBank[0].sub_sbi_gpay,
+          hdfc: getPaymentBank[0].sub_hdfc,
+          bandhan: getPaymentBank[0].sub_bandhan,
+          razorPay: getPaymentBank[0].sub_razorPay,
+          razorPay_upi: getPaymentBank[0].sub_razorPay_upi,
+          sbi: getPaymentBank[0].sub_sbi,
+          kotak_blr: getPaymentBank[0].sub_kotak_blr,
+          sbi_blr: getPaymentBank[0].sub_sbi_blr,
+          bandhan_blr: getPaymentBank[0].sub_bandhan_blr,
+        },
 
         sale_volume_new: {
           total: parseFloat(getSaleVolume[0].sale_volume).toFixed(2),
@@ -6268,6 +6607,95 @@ LEFT JOIN region AS re
         AND ${invoiceDateFilter.where}
       GROUP BY report_date
     `;
+
+      // -----------------------------------------
+      // 4. PAYMENT BANKS - INVOICE DATE WISE
+      // -----------------------------------------
+
+      const paymentBankColumns = [
+        // Main payment modes - paymode_id
+        { ids: [1], alias: "cash" },
+        { ids: [2], alias: "sbi_pos" },
+        { ids: [3], alias: "sbi_bank" },
+        { ids: [4], alias: "upi" },
+        { ids: [5], alias: "razorPay" },
+        { ids: [6], alias: "razorPay_upi" },
+        { ids: [7], alias: "axis_bank" },
+        { ids: [8], alias: "hdfc_bank" },
+        { ids: [9], alias: "tds" },
+        { ids: [10], alias: "razorPay_pos" },
+        { ids: [11], alias: "kotak" },
+        { ids: [12], alias: "card_pos" },
+        { ids: [13], alias: "bank" },
+      ];
+
+      const subPaymentBankColumns = [
+        // Sub banks - bank_id
+        { ids: [1, 12], alias: "cash" },
+        { ids: [2], alias: "sbi_pos" },
+        { ids: [3, 13], alias: "razorPay_pos" },
+        { ids: [4, 14], alias: "sbi_gpay" },
+        { ids: [5, 10], alias: "hdfc" },
+        { ids: [6, 11], alias: "bandhan" },
+        { ids: [7, 16], alias: "razorPay" },
+        { ids: [8, 17], alias: "razorPay_upi" },
+        { ids: [9], alias: "sbi" },
+        { ids: [15, 19, 21], alias: "kotak_blr" },
+        { ids: [18], alias: "sbi_blr" },
+        { ids: [20], alias: "bandhan_blr" },
+      ];
+
+      const buildPaymentBankFields = (columns, columnName) =>
+        columns
+          .map(
+            ({ ids, alias }) => `
+        IFNULL(
+          SUM(
+            CASE
+              WHEN pt.${columnName} IN (${ids.join(",")}) THEN
+                IFNULL(pt.amount, 0)
+                ${
+                  includeConvenienceFees
+                    ? `+ IFNULL(pt.convenience_fees, 0)`
+                    : ""
+                }
+              ELSE 0
+            END
+          ),
+          0
+        ) AS ${columnName === "bank_id" ? `sub_${alias}` : alias}
+      `,
+          )
+          .join(",");
+
+      const paymentBankQuery = `
+  SELECT
+    CAST(pt.invoice_date AS DATE) AS report_date,
+
+    ${buildPaymentBankFields(paymentBankColumns, "paymode_id")},
+
+    ${buildPaymentBankFields(subPaymentBankColumns, "bank_id")}
+
+  FROM lead_master l
+  INNER JOIN customers c
+    ON c.lead_id = l.id
+  INNER JOIN payment_master pm
+    ON pm.lead_id = c.lead_id
+  INNER JOIN payment_trans pt
+    ON pt.payment_master_id = pm.id
+  LEFT JOIN users au
+    ON l.assigned_to = au.user_id
+  LEFT JOIN branches b
+    ON au.branch_id = b.id
+  LEFT JOIN region re
+    ON b.region_id = re.id
+
+  WHERE
+    pt.payment_status <> 'Rejected'
+    AND ${invoiceDateFilter.where}
+
+  GROUP BY report_date
+`;
 
       // -----------------------------------------
       // 4. NEW PAYMENT - FIRST TRANSACTION
@@ -6640,6 +7068,7 @@ LEFT JOIN region AS re
         [saleRows],
         [collectionRows],
         [totalCollectionRows],
+        [paymentBankRows],
         [newPaymentRows],
         [rePaymentRows],
         [verifyRows],
@@ -6656,6 +7085,7 @@ LEFT JOIN region AS re
         pool.query(saleVolumeQuery, joiningDateFilter.params),
         pool.query(collectionQuery, joiningDateFilter.params),
         pool.query(totalCollectionQuery, invoiceDateFilter.params),
+        pool.query(paymentBankQuery, invoiceDateFilter.params),
         pool.query(newPaymentQuery, invoiceDateFilter.params),
         pool.query(rePaymentQuery, invoiceDateFilter.params),
         pool.query(verifyQuery, invoiceDateFilter.params),
@@ -6811,6 +7241,7 @@ LEFT JOIN region AS re
         const sale = getDailyRow(saleRows, date);
         const collection = getDailyRow(collectionRows, date);
         const totalCollection = getDailyRow(totalCollectionRows, date);
+        const paymentBank = getDailyRow(paymentBankRows, date);
         const newPayment = getDailyRow(newPaymentRows, date);
         const rePayment = getDailyRow(rePaymentRows, date);
         const verify = getDailyRow(verifyRows, date);
@@ -6904,6 +7335,36 @@ LEFT JOIN region AS re
           collection: formatAmount(collectionAmount),
 
           admission_total: Number(admission.admission_total || 0),
+          payments: {
+            cash: formatAmount(paymentBank.cash),
+            sbi_pos: formatAmount(paymentBank.sbi_pos),
+            sbi_bank: formatAmount(paymentBank.sbi_bank),
+            upi: formatAmount(paymentBank.upi),
+            razorPay: formatAmount(paymentBank.razorPay),
+            razorPay_upi: formatAmount(paymentBank.razorPay_upi),
+            axis_bank: formatAmount(paymentBank.axis_bank),
+            hdfc_bank: formatAmount(paymentBank.hdfc_bank),
+            tds: formatAmount(paymentBank.tds),
+            razorPay_pos: formatAmount(paymentBank.razorPay_pos),
+            kotak: formatAmount(paymentBank.kotak),
+            card_pos: formatAmount(paymentBank.card_pos),
+            bank: formatAmount(paymentBank.bank),
+          },
+
+          subPaymentBanks: {
+            cash: formatAmount(paymentBank.sub_cash),
+            sbi_pos: formatAmount(paymentBank.sub_sbi_pos),
+            razorPay_pos: formatAmount(paymentBank.sub_razorPay_pos),
+            sbi_gpay: formatAmount(paymentBank.sub_sbi_gpay),
+            hdfc: formatAmount(paymentBank.sub_hdfc),
+            bandhan: formatAmount(paymentBank.sub_bandhan),
+            razorPay: formatAmount(paymentBank.sub_razorPay),
+            razorPay_upi: formatAmount(paymentBank.sub_razorPay_upi),
+            sbi: formatAmount(paymentBank.sub_sbi),
+            kotak_blr: formatAmount(paymentBank.sub_kotak_blr),
+            sbi_blr: formatAmount(paymentBank.sub_sbi_blr),
+            bandhan_blr: formatAmount(paymentBank.sub_bandhan_blr),
+          },
 
           sale_volume_new: {
             total: formatAmount(saleVolume),
