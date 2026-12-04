@@ -6010,6 +6010,7 @@ LEFT JOIN region AS re
             view_user_id: item.view_user_id,
             user_name: item.user_name,
             amount: amount.toFixed(2),
+            customer_count: customerCount,
           });
 
           branchData.total += amount;
@@ -7213,6 +7214,7 @@ LEFT JOIN region AS re
             view_user_id: user.view_user_id,
             user_name: user.user_name,
             amount: amount.toFixed(2),
+            customer_count: customerCount,
           });
 
           branchData.customer_count += customerCount;
@@ -7332,6 +7334,7 @@ LEFT JOIN region AS re
               view_user_id: item.view_user_id,
               user_name: item.user_name,
               amount: amount.toFixed(2),
+              customer_count: customerCount,
             });
 
             branchData.customer_count += customerCount;
