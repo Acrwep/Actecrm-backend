@@ -3787,7 +3787,14 @@ END) AS total_count,
           IFNULL(SUM(CASE WHEN l.lead_sub_source = 5 AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as instant_form,
           IFNULL(SUM(CASE WHEN l.lead_sub_source = 6 AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'call_sub',
           IFNULL(SUM(CASE WHEN l.lead_sub_source = 7 AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as whatsapp_smo,
-          IFNULL(SUM(CASE WHEN l.lead_sub_source = 8 AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as google_ads
+          IFNULL(SUM(CASE WHEN l.lead_sub_source = 8 AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as google_ads,
+
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.in' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'acte.in',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'learnovita.com' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'learnovita.com',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.co.in' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'acte.co.in',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.courses' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'acte.courses',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'Google Ads' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'Google Ads',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'careerfast.in' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'careerfast.in'
 
         FROM
                             customers AS c
@@ -4170,6 +4177,15 @@ LIMIT 10`;
         google_ads: parseInt(admissionRow.google_ads || 0),
       };
 
+      const domain_origins = {
+        "acte.in": parseInt(admissionRow["acte.in"] || 0),
+        "learnovita.com": parseInt(admissionRow["learnovita.com"] || 0),
+        "acte.co.in": parseInt(admissionRow["acte.co.in"] || 0),
+        "acte.courses": parseInt(admissionRow["acte.courses"] || 0),
+        "Google Ads": parseInt(admissionRow["Google Ads"] || 0),
+        "careerfast.in": parseInt(admissionRow["careerfast.in"] || 0),
+      };
+
       const leadsCount = {
         all_leads: parseInt(leadsCountRow.all_leads || 0),
       };
@@ -4178,6 +4194,7 @@ LIMIT 10`;
         admission,
         sources,
         sub_sources,
+        domain_origins,
         leadsCount,
         courseResult,
         companies_top_10_courses: courseCompanysResult,
@@ -4429,7 +4446,14 @@ LIMIT 10`;
         IFNULL(SUM(CASE WHEN l.lead_sub_source = 5 THEN 1 ELSE 0 END), 0) AS instant_form,
         IFNULL(SUM(CASE WHEN l.lead_sub_source = 6 THEN 1 ELSE 0 END), 0) AS call_sub,
         IFNULL(SUM(CASE WHEN l.lead_sub_source = 7 THEN 1 ELSE 0 END), 0) AS whatsapp_smo,
-        IFNULL(SUM(CASE WHEN l.lead_sub_source = 8 THEN 1 ELSE 0 END), 0) AS google_ads
+        IFNULL(SUM(CASE WHEN l.lead_sub_source = 8 THEN 1 ELSE 0 END), 0) AS google_ads,
+
+         IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.in' THEN 1 ELSE 0 END), 0) as 'acte.in',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'learnovita.com' THEN 1 ELSE 0 END), 0) as 'learnovita.com',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.co.in' THEN 1 ELSE 0 END), 0) as 'acte.co.in',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.courses' THEN 1 ELSE 0 END), 0) as 'acte.courses',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'Google Ads' THEN 1 ELSE 0 END), 0) as 'Google Ads',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'careerfast.in' THEN 1 ELSE 0 END), 0) as 'careerfast.in'
 
       FROM customers AS c
 
@@ -4973,6 +4997,15 @@ LIMIT 10`;
           google_ads: toCount(bucket.google_ads),
         };
 
+        const domain_origins = {
+          "acte.in": toCount(bucket["acte.in"]),
+          "learnovita.com": toCount(bucket["learnovita.com"]),
+          "acte.co.in": toCount(bucket["acte.co.in"]),
+          "acte.courses": toCount(bucket["acte.courses"]),
+          "Google Ads": toCount(bucket["Google Ads"]),
+          "careerfast.in": toCount(bucket["careerfast.in"]),
+        };
+
         const admission = {
           total_count: toCount(bucket.total_count),
           online_mode: toCount(bucket.online_mode),
@@ -5006,6 +5039,7 @@ LIMIT 10`;
           admission,
           sources,
           sub_sources,
+          domain_origins,
           leadsCount,
           //courseResult: dailyCourses,
           //companies_top_10_courses: dailyCompanyCourses,
