@@ -607,6 +607,13 @@ router.post(
   verifyToken,
   ReportController.getTrainerPaymentsReportsCounts,
 );
+
+router.post(
+  "/getTrainerPaymentsDetailsReportsCounts",
+  verifyToken,
+  ReportController.getTrainerPaymentsDetailsReportsCounts,
+);
+
 router.post(
   "/getServerReportsCounts",
   verifyToken,

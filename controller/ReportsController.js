@@ -463,6 +463,37 @@ const getTrainerPaymentsReportsCounts = async (request, response) => {
   }
 };
 
+const getTrainerPaymentsDetailsReportsCounts = async (request, response) => {
+  try {
+    const {
+      start_date,
+      end_date,
+      region_id,
+      branch_id,
+      date_type = "day",
+    } = request.body;
+
+    const result = await ReportModel.getTrainerPaymentsDetailsReportsCounts(
+      start_date,
+      end_date,
+      region_id,
+      branch_id,
+      date_type,
+    );
+
+    return response.status(200).json({
+      success: true,
+      message: "Trainer payment details reports fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return response.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 const getServerReportsCounts = async (request, response) => {
   const { start_date, end_date, region_id, branch_id } = request.body;
   try {
@@ -662,6 +693,7 @@ module.exports = {
   getAccountsReportsCounts,
   getAccountsDetailsReports,
   getTrainerPaymentsReportsCounts,
+  getTrainerPaymentsDetailsReportsCounts,
   getServerReportsCounts,
   getPreSalesReportsSummaryCounts,
   getTransactionWiseReport,
