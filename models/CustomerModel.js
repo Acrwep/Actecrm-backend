@@ -54,6 +54,7 @@ const CustomerModel = {
       if (isCus.length > 0) throw new Error("Customer already exists");
 
       const queryParams = [];
+      const queryLeadParm = [];
       let updateQuery = `UPDATE
                                 customers
                             SET
@@ -118,6 +119,35 @@ const CustomerModel = {
         lms_access,
       );
 
+      let updateLeadQuery = `UPDATE
+                                lead_master
+                            SET
+                                name = ?,
+                                email = ?,
+                                phone_code = ?,
+                                phone  = ?,
+                                whatsapp_phone_code = ?,
+                                whatsapp = ?,
+                                country = ?,
+                                state = ?,
+                                district  = ?,
+                                primary_course_id = ? 
+                                WHERE id = ? `;
+
+      queryLeadParm.push(
+        name,
+        email,
+        phonecode,
+        phone,
+        whatsapp_phone_code,
+        whatsapp,
+        country,
+        state,
+        area,
+        enrolled_course,
+        lead_id,
+      );
+
       if (is_customer_updated) {
         updateQuery += ` , is_customer_updated = ?`;
         queryParams.push(is_customer_updated);
@@ -127,6 +157,7 @@ const CustomerModel = {
       queryParams.push(id);
 
       const [result] = await pool.query(updateQuery, queryParams);
+      const [resultLead] = await pool.query(updateLeadQuery, queryLeadParm);
       affectedRows += result.affectedRows;
 
       const raId = ra_id != null ? ra_id : null;
