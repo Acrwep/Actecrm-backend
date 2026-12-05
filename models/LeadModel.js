@@ -1966,7 +1966,7 @@ const LeadModel = {
                               lead_type,
                               is_google_add
                           )
-                          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+                          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
       const values = [
         name,
@@ -2049,7 +2049,7 @@ const LeadModel = {
                               lead_type,
                               is_google_add
                           )
-                          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+                          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
       const values = [
         name,
