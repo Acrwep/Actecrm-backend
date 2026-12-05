@@ -570,6 +570,7 @@ const websiteLead = async (request, response) => {
     training,
     domain_origin,
     corporate_training,
+    enrollment_timeline,
   } = request.body;
   try {
     let is_google_add = 0;
@@ -597,6 +598,10 @@ const websiteLead = async (request, response) => {
           case "which_course_are_you_interested_in?":
             course = field.string_value;
             break;
+
+          case "when_do_you_want_to_enroll?":
+            enrollment_timeline = field.string_value;
+            break;
         }
       });
 
@@ -622,6 +627,7 @@ const websiteLead = async (request, response) => {
       training,
       domain_origin,
       corporate_training,
+      enrollment_timeline,
       is_google_add,
     );
 
@@ -652,6 +658,7 @@ const websiteLeadForClassroom = async (request, response) => {
     training,
     domain_origin,
     corporate_training,
+    enrollment_timeline,
   } = request.body;
   try {
     let is_google_add = 0;
@@ -679,6 +686,10 @@ const websiteLeadForClassroom = async (request, response) => {
           case "which_course_are_you_interested_in?":
             course = field.string_value;
             break;
+
+          case "when_do_you_want_to_enroll?":
+            enrollment_timeline = field.string_value;
+            break;
         }
       });
 
@@ -704,6 +715,7 @@ const websiteLeadForClassroom = async (request, response) => {
       training,
       domain_origin,
       corporate_training,
+      enrollment_timeline,
       is_google_add,
     );
 

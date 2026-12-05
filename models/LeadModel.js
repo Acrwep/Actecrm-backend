@@ -1918,6 +1918,7 @@ const LeadModel = {
     training,
     domain_origin,
     corporate_training,
+    enrollment_timeline,
     is_google_add,
   ) => {
     try {
@@ -1959,6 +1960,7 @@ const LeadModel = {
                               location,
                               training,
                               corporate_training,
+                              enrollment_timeline,
                               status,
                               domain_origin,
                               lead_type,
@@ -1975,6 +1977,7 @@ const LeadModel = {
         location,
         trainingMode,
         corporate_training,
+        enrollment_timeline,
         "Pending",
         domain_origin,
         leadType,
@@ -1998,6 +2001,7 @@ const LeadModel = {
     training,
     domain_origin,
     corporate_training,
+    enrollment_timeline,
     is_google_add,
   ) => {
     try {
@@ -2039,6 +2043,7 @@ const LeadModel = {
                               location,
                               training,
                               corporate_training,
+                              enrollment_timeline,
                               status,
                               domain_origin,
                               lead_type,
@@ -2055,6 +2060,7 @@ const LeadModel = {
         location,
         trainingMode,
         corporate_training,
+        enrollment_timeline,
         "Pending",
         domain_origin,
         leadType,
@@ -2840,6 +2846,7 @@ const LeadModel = {
         wl.time,
         wl.training,
         wl.corporate_training,
+        wl.enrollment_timeline,
         wl.status,
 
         wl.is_junk,
