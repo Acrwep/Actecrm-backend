@@ -620,6 +620,12 @@ router.post(
   ReportController.getServerReportsCounts,
 );
 router.post(
+  "/getServerDetailsReportsCounts",
+  verifyToken,
+  ReportController.getServerDetailsReportsCounts,
+);
+
+router.post(
   "/getPreSalesReportsSummaryCounts",
   verifyToken,
   ReportController.getPreSalesReportsSummaryCounts,

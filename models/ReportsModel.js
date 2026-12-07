@@ -8747,6 +8747,25 @@ IFNULL(SUM(
     ELSE 0
   END
 ), 0) AS all_server_trans_amount,
+IFNULL(
+  COUNT(DISTINCT CASE
+    WHEN st.id IS NOT NULL
+    ${start_date && end_date ? `AND CAST(st.created_date AS DATE) BETWEEN ? AND ?` : ""}
+    THEN st.id
+    ELSE NULL
+  END),
+  0
+) AS all_server_trans_counts,
+
+IFNULL(
+  COUNT(DISTINCT CASE
+    WHEN c.id IS NOT NULL
+    ${start_date && end_date ? `AND CAST(st.created_date AS DATE) BETWEEN ? AND ?` : ""}
+    THEN c.id
+    ELSE NULL
+  END),
+  0
+) AS all_customers,
 
     IFNULL(SUM(
       CASE
@@ -8779,6 +8798,10 @@ IFNULL(SUM(
 
       if (start_date && end_date) {
         regionBranchParams.push(
+          start_date,
+          end_date,
+          start_date,
+          end_date,
           start_date,
           end_date,
           start_date,
@@ -8825,6 +8848,8 @@ IFNULL(SUM(
 
             // Region overall totals
             all_server_trans_amount: 0,
+            all_customers: 0,
+            all_server_trans_counts: 0,
             purchased_server_trans_amount: 0,
             issude_server_trans_counts: 0,
 
@@ -8842,8 +8867,12 @@ IFNULL(SUM(
           const issuedCount = Number(row.issude_server_trans_counts || 0);
 
           const allServerAmount = Number(row.all_server_trans_amount || 0);
+          const allServerCount = Number(row.all_server_trans_counts || 0);
+          const allCustomerss = Number(row.all_customers || 0);
 
           region.all_server_trans_amount += allServerAmount;
+          region.all_server_trans_counts += allServerCount;
+          region.all_customers += allCustomerss;
 
           // Add branch values to region totals
           region.purchased_server_trans_amount += purchasedAmount;
@@ -8855,6 +8884,8 @@ IFNULL(SUM(
             purchased_server_trans_amount: purchasedAmount,
             issude_server_trans_counts: issuedCount,
             all_server_trans_amount: allServerAmount,
+            all_server_trans_counts: allServerCount,
+            all_customers: allCustomerss,
           });
         }
       }
@@ -9032,6 +9063,179 @@ LIMIT 10`;
           course_reports: courseQueryResult,
           companies_top_10_courses_server: courseComoanyResult,
         },
+      };
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
+  getServerDetailsReportsCounts: async (
+    start_date,
+    end_date,
+    region_id,
+    branch_id,
+    date_type,
+  ) => {
+    try {
+      if (!start_date || !end_date) {
+        throw new Error("start_date and end_date are required");
+      }
+
+      // Convert dates to UTC to avoid timezone-related date changes
+      const parseDate = (date) => {
+        const parsedDate = new Date(
+          `${String(date).slice(0, 10)}T00:00:00.000Z`,
+        );
+
+        if (Number.isNaN(parsedDate.getTime())) {
+          throw new Error("Invalid date format");
+        }
+
+        return parsedDate;
+      };
+
+      const formatDate = (date) => {
+        return date.toISOString().slice(0, 10);
+      };
+
+      const startDate = parseDate(start_date);
+      const endDate = parseDate(end_date);
+
+      if (startDate > endDate) {
+        throw new Error("start_date cannot be greater than end_date");
+      }
+
+      const dateType = String(date_type || "")
+        .trim()
+        .toLowerCase();
+
+      let reportPeriods = [];
+
+      // --------------------------------
+      // 1. MONTH-WISE REPORT (26 - 25)
+      // --------------------------------
+      if (dateType === "month") {
+        const monthNames = [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December",
+        ];
+
+        let currentDate = new Date(startDate);
+
+        while (currentDate <= endDate) {
+          let periodEnd;
+
+          if (currentDate.getUTCDate() >= 26) {
+            // 26th to next month's 25th
+            periodEnd = new Date(
+              Date.UTC(
+                currentDate.getUTCFullYear(),
+                currentDate.getUTCMonth() + 1,
+                25,
+              ),
+            );
+          } else {
+            // 1st to 25th
+            periodEnd = new Date(
+              Date.UTC(
+                currentDate.getUTCFullYear(),
+                currentDate.getUTCMonth(),
+                25,
+              ),
+            );
+          }
+
+          if (periodEnd > endDate) {
+            periodEnd = new Date(endDate);
+          }
+
+          reportPeriods.push({
+            month: `${monthNames[periodEnd.getUTCMonth()]} ${periodEnd.getUTCFullYear()}`,
+            start_date: formatDate(currentDate),
+            end_date: formatDate(periodEnd),
+          });
+
+          // Next period starts on the following day
+          currentDate = new Date(periodEnd);
+          currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+        }
+      }
+
+      // --------------------------------
+      // 2. DATE-WISE REPORT
+      // --------------------------------
+      else {
+        let currentDate = new Date(startDate);
+
+        while (currentDate <= endDate) {
+          const date = formatDate(currentDate);
+
+          reportPeriods.push({
+            date,
+            start_date: date,
+            end_date: date,
+          });
+
+          currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+        }
+      }
+
+      // --------------------------------
+      // 3. FETCH REPORTS IN BATCHES
+      // --------------------------------
+      const batchSize = 7;
+      const reports = [];
+
+      for (let i = 0; i < reportPeriods.length; i += batchSize) {
+        const batch = reportPeriods.slice(i, i + batchSize);
+
+        const batchResults = await Promise.all(
+          batch.map(async (period) => {
+            const result = await ReportModel.getServerReportsCounts(
+              period.start_date,
+              period.end_date,
+              region_id,
+              branch_id,
+            );
+
+            return {
+              ...(period.date ? { date: period.date } : {}),
+              ...(period.month ? { month: period.month } : {}),
+              ...(period.month
+                ? {
+                    start_date: period.start_date,
+                    end_date: period.end_date,
+                  }
+                : {}),
+              ...(result.server_reports_counts || {}),
+            };
+          }),
+        );
+
+        reports.push(...batchResults);
+      }
+
+      // --------------------------------
+      // 4. FINAL RESPONSE
+      // --------------------------------
+      if (dateType === "month") {
+        return {
+          month_wise_reports: reports,
+        };
+      }
+
+      return {
+        date_wise_reports: reports,
       };
     } catch (error) {
       throw new Error(error.message);

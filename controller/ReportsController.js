@@ -514,6 +514,28 @@ const getServerReportsCounts = async (request, response) => {
     });
   }
 };
+const getServerDetailsReportsCounts = async (request, response) => {
+  const { start_date, end_date, region_id, branch_id, date_type } =
+    request.body;
+  try {
+    const leads = await ReportModel.getServerDetailsReportsCounts(
+      start_date,
+      end_date,
+      region_id,
+      branch_id,
+      date_type,
+    );
+    return response.status(200).send({
+      message: "Server Details Reports counts fetched successfully",
+      data: leads,
+    });
+  } catch (error) {
+    response.status(500).send({
+      message: "Error while fetching reports counts",
+      details: error.message,
+    });
+  }
+};
 
 const getPreSalesReportsSummaryCounts = async (request, response) => {
   const { start_date, end_date, user_ids } = request.body;
@@ -695,6 +717,7 @@ module.exports = {
   getTrainerPaymentsReportsCounts,
   getTrainerPaymentsDetailsReportsCounts,
   getServerReportsCounts,
+  getServerDetailsReportsCounts,
   getPreSalesReportsSummaryCounts,
   getTransactionWiseReport,
   getUserwiseTransaction,
