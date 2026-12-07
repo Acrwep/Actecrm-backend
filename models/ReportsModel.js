@@ -7460,6 +7460,7 @@ LEFT JOIN region AS re
     end_date,
     region_id,
     branch_id,
+    includeAllTrainers = false,
   ) => {
     try {
       let trainerPaymentQuery = `
@@ -8391,9 +8392,11 @@ LIMIT 10`;
 
   ORDER BY
     paid_amount DESC
-
-  LIMIT 10
 `;
+
+      if (!includeAllTrainers) {
+        topTrainersQuery += ` LIMIT 10 `;
+      }
 
       const [topTrainers] = await pool.query(
         topTrainersQuery,
@@ -8553,6 +8556,7 @@ LIMIT 10`;
         end_date,
         region_id,
         branch_id,
+        true,
       );
 
       // -----------------------------------------
@@ -8571,6 +8575,7 @@ LIMIT 10`;
               range.end_date,
               region_id,
               branch_id,
+              true,
             );
 
             if (reportType === "day") {
