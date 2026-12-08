@@ -5938,22 +5938,22 @@ LEFT JOIN region AS re
       )
   `;
 
+        // 1. First: date and other subquery parameters
         const params = [...conditionParams];
 
-        if (userIds.length) {
-          params.push(...userIds);
-        }
-
+        // 2. Region filter
         if (region_id) {
           query += ` AND r.id = ?`;
           params.push(region_id);
         }
 
+        // 3. Branch filter
         if (branch_id) {
           query += ` AND b.id = ?`;
           params.push(branch_id);
         }
 
+        // 4. Selected user filter
         if (userIds.length) {
           query += ` AND su.user_id IN (${userIds.map(() => "?").join(", ")})`;
           params.push(...userIds);
@@ -9236,6 +9236,104 @@ LIMIT 10`;
 
       return {
         date_wise_reports: reports,
+      };
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+  getTicketsReportsCounts: async (start_date, end_date, user_id) => {
+    try {
+      const queryParams = [];
+      const closedQueryParams = [];
+      const statusParams = [];
+      const categoryCountParams = [];
+
+      // Optimized getQuery: Use a more robust join for latest assigned_to and avoid inefficient subqueries
+
+      let statusQuery = `SELECT
+                          COUNT(t.ticket_id) AS total_tickets_counts,
+                          SUM(CASE WHEN t.status = 'Awaiting Employee' THEN 1 ELSE 0 END) AS awaiting_employee,
+                          SUM(CASE WHEN t.status = 'Hold' THEN 1 ELSE 0 END) AS hold,
+                          SUM(CASE WHEN t.status = 'Closed' THEN 1 ELSE 0 END) AS closed,
+                          SUM(CASE WHEN t.status = 'Overdue' THEN 1 ELSE 0 END) AS overdue,
+                          SUM(CASE WHEN t.status = 'Assigned' THEN 1 ELSE 0 END) AS assigned,
+                          SUM(CASE WHEN t.status = 'Close Request' THEN 1 ELSE 0 END) AS close_request,
+                             SUM(
+        CASE
+            WHEN t.raised_by_id IS NOT NULL
+             AND t.raised_by_role = 'Student'
+            THEN 1 ELSE 0
+        END
+    ) AS student_counts,
+
+    SUM(
+        CASE
+            WHEN t.raised_by_id IS NOT NULL
+             AND t.raised_by_role = 'Trainer'
+            THEN 1 ELSE 0
+        END
+    ) AS trainer_counts
+                        FROM tickets AS t
+                        WHERE 1 = 1 `;
+
+      let categoryCount = `SELECT
+                              tc.category_id,
+                              tc.category_name,
+                              COUNT(t.ticket_id) AS ticket_count
+                          FROM
+                              ticket_categories AS tc
+                          LEFT JOIN tickets AS t ON
+                              t.category_id = tc.category_id `;
+
+      let closedQuery = `SELECT
+                          COUNT(t.ticket_id) AS total_tickets_counts
+                        FROM tickets AS t
+                        WHERE 1 = 1 `;
+
+      if (user_id) {
+        const userFilter = ` AND (t.manager_id = ? OR t.ra_id = ?)`;
+
+        statusQuery += userFilter;
+        categoryCount += userFilter;
+        closedQuery += userFilter;
+
+        statusParams.push(user_id, user_id);
+        categoryCountParams.push(user_id, user_id);
+        closedQueryParams.push(user_id, user_id);
+      }
+
+      if (start_date && end_date) {
+        const dateFilter = ` AND CAST(t.created_at AS DATE) BETWEEN ? AND ?`;
+        const closedDate = ` AND CAST(t.closed_at AS DATE) BETWEEN ? AND ?`;
+
+        statusQuery += dateFilter;
+        categoryCount += dateFilter;
+        closedQuery += closedDate;
+
+        statusParams.push(start_date, end_date);
+        categoryCountParams.push(start_date, end_date);
+        closedQueryParams.push(start_date, end_date);
+      }
+
+      categoryCount += `
+                    GROUP BY
+                        tc.category_id,
+                        tc.category_name
+                    ORDER BY
+                        tc.category_name ASC`;
+
+      // Execute all 3 primary queries in parallel using Promise.all
+      const [[statusResult], [categoryCountResult], [closedResult]] =
+        await Promise.all([
+          pool.query(statusQuery, statusParams),
+          pool.query(categoryCount, categoryCountParams),
+          pool.query(closedQuery, closedQueryParams),
+        ]);
+
+      return {
+        statusCount: statusResult,
+        closed_ticket_counts: closedResult,
+        categoryCount: categoryCountResult,
       };
     } catch (error) {
       throw new Error(error.message);
