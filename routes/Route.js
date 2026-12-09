@@ -629,6 +629,11 @@ router.post(
   verifyToken,
   ReportController.getTicketsReportsCounts,
 );
+router.post(
+  "/getTicketsDetailsReportsCounts",
+  verifyToken,
+  ReportController.getTicketsDetailsReportsCounts,
+);
 
 router.post(
   "/getPreSalesReportsSummaryCounts",

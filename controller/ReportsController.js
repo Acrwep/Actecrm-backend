@@ -555,6 +555,27 @@ const getTicketsReportsCounts = async (request, response) => {
     });
   }
 };
+const getTicketsDetailsReportsCounts = async (request, response) => {
+  try {
+    const { start_date, end_date, user_id, date_type = "day" } = request.body;
+
+    const result = await ReportModel.getTicketsDetailsReportsCounts(
+      start_date,
+      end_date,
+      user_id,
+      date_type,
+    );
+
+    return response.status(200).json({
+      message: "Tickets Details Reports counts fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return response.status(500).json({
+      message: error.message,
+    });
+  }
+};
 
 const getPreSalesReportsSummaryCounts = async (request, response) => {
   const { start_date, end_date, user_ids } = request.body;
@@ -738,6 +759,7 @@ module.exports = {
   getServerReportsCounts,
   getServerDetailsReportsCounts,
   getTicketsReportsCounts,
+  getTicketsDetailsReportsCounts,
   getPreSalesReportsSummaryCounts,
   getTransactionWiseReport,
   getUserwiseTransaction,

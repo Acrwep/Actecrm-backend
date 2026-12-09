@@ -9340,6 +9340,200 @@ LIMIT 10`;
     }
   },
 
+  getTicketsDetailsReportsCounts: async (
+    start_date,
+    end_date,
+    user_id,
+    date_type = "day",
+  ) => {
+    try {
+      // -----------------------------------------
+      // 1. VALIDATION
+      // -----------------------------------------
+
+      if (!start_date || !end_date) {
+        throw new Error("start_date and end_date are required");
+      }
+
+      const startDate = new Date(`${start_date}T00:00:00.000Z`);
+      const endDate = new Date(`${end_date}T00:00:00.000Z`);
+
+      if (
+        Number.isNaN(startDate.getTime()) ||
+        Number.isNaN(endDate.getTime()) ||
+        startDate > endDate
+      ) {
+        throw new Error("Invalid date range");
+      }
+
+      const normalizedDateType = String(date_type || "day")
+        .trim()
+        .toLowerCase();
+
+      // -----------------------------------------
+      // 2. DATE HELPER FUNCTIONS
+      // -----------------------------------------
+
+      const formatDate = (date) => {
+        return date.toISOString().split("T")[0];
+      };
+
+      const addDays = (date, days) => {
+        const result = new Date(date);
+        result.setUTCDate(result.getUTCDate() + days);
+        return result;
+      };
+
+      const addMonths = (date, months) => {
+        return new Date(
+          Date.UTC(
+            date.getUTCFullYear(),
+            date.getUTCMonth() + months,
+            date.getUTCDate(),
+          ),
+        );
+      };
+
+      // -----------------------------------------
+      // 3. MONTH WISE REPORT (26 - 25)
+      // -----------------------------------------
+
+      if (normalizedDateType === "month") {
+        const month_wise_reports = [];
+
+        let currentDate = new Date(startDate);
+
+        while (currentDate <= endDate) {
+          let periodStart;
+          let periodEnd;
+
+          // If current date is 26 or above
+          if (currentDate.getUTCDate() >= 26) {
+            periodStart = new Date(
+              Date.UTC(
+                currentDate.getUTCFullYear(),
+                currentDate.getUTCMonth(),
+                26,
+              ),
+            );
+
+            periodEnd = new Date(
+              Date.UTC(
+                currentDate.getUTCFullYear(),
+                currentDate.getUTCMonth() + 1,
+                25,
+              ),
+            );
+          } else {
+            // If current date is before 26
+            periodStart = new Date(
+              Date.UTC(
+                currentDate.getUTCFullYear(),
+                currentDate.getUTCMonth() - 1,
+                26,
+              ),
+            );
+
+            periodEnd = new Date(
+              Date.UTC(
+                currentDate.getUTCFullYear(),
+                currentDate.getUTCMonth(),
+                25,
+              ),
+            );
+          }
+
+          // Restrict month period to requested date range
+          const actualStart = periodStart < startDate ? startDate : periodStart;
+
+          const actualEnd = periodEnd > endDate ? endDate : periodEnd;
+
+          // Month label is based on period end date
+          const monthLabel = actualEnd.toLocaleDateString("en-US", {
+            month: "long",
+            year: "numeric",
+            timeZone: "UTC",
+          });
+
+          // Call existing API
+          const report = await ReportModel.getTicketsReportsCounts(
+            formatDate(actualStart),
+            formatDate(actualEnd),
+            user_id,
+          );
+
+          month_wise_reports.push({
+            month: monthLabel,
+            start_date: formatDate(actualStart),
+            end_date: formatDate(actualEnd),
+            ...report,
+          });
+
+          // Move to next custom month
+          currentDate = addDays(periodEnd, 1);
+        }
+
+        return {
+          month_wise_reports,
+        };
+      }
+
+      // -----------------------------------------
+      // 4. DATE WISE REPORT
+      // -----------------------------------------
+
+      const date_wise_reports = [];
+
+      const batchSize = 7;
+
+      let currentDate = new Date(startDate);
+
+      while (currentDate <= endDate) {
+        const batch = [];
+
+        // Prepare maximum 7 days per batch
+        for (let i = 0; i < batchSize && currentDate <= endDate; i++) {
+          const reportDate = formatDate(currentDate);
+
+          batch.push({
+            date: reportDate,
+            promise: ReportModel.getTicketsReportsCounts(
+              reportDate,
+              reportDate,
+              user_id,
+            ),
+          });
+
+          currentDate = addDays(currentDate, 1);
+        }
+
+        // Execute batch in parallel
+        const batchResults = await Promise.all(
+          batch.map(async (item) => {
+            const report = await item.promise;
+
+            return {
+              date: item.date,
+              ...report,
+            };
+          }),
+        );
+
+        date_wise_reports.push(...batchResults);
+      }
+
+      // -----------------------------------------
+      // 5. FINAL RESPONSE
+      // -----------------------------------------
+
+      return {
+        date_wise_reports,
+      };
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
   getPreSalesReportsSummaryCounts: async (start_date, end_date, user_ids) => {
     try {
       let dateFilterAll = "1 = 1";
