@@ -578,6 +578,11 @@ router.post(
   ReportController.getPreSalesReportsCounts,
 );
 router.post(
+  "/getPreSalesDetailsReportsCounts",
+  verifyToken,
+  ReportController.getPreSalesDetailsReportsCounts,
+);
+router.post(
   "/getAdmissionsReportsCounts",
   verifyToken,
   ReportController.getAdmissionsReportsCounts,

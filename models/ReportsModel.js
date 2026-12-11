@@ -3293,6 +3293,8 @@ const ReportModel = {
       const followupQueryParams = [];
       const assignAndAwaitingParam = [];
       const consignedParam = [];
+      const userWiseQueryParams = [];
+      const followupsNewQueryParams = [];
 
       let dateFilterAll = "1 = 1";
       let dateFilterInterested = "1 = 1";
@@ -3373,10 +3375,17 @@ const ReportModel = {
         bucketCountQueryParams.push(start_date, end_date, start_date, end_date);
         // open_leads (2)
         bucketCountQueryParams.push(start_date, end_date);
+        bucketCountQueryParams.push(start_date, end_date);
+        bucketCountQueryParams.push(start_date, end_date);
+        bucketCountQueryParams.push(start_date, end_date);
+        bucketCountQueryParams.push(start_date, end_date);
+        bucketCountQueryParams.push(start_date, end_date);
+        bucketCountQueryParams.push(start_date, end_date);
 
         openLeadsCountQueryParams.push(start_date, end_date);
 
         followupQueryParams.push(start_date, end_date);
+        followupsNewQueryParams.push(start_date, end_date);
 
         assignAndAwaitingParam.push(start_date, end_date);
         assignAndAwaitingParam.push(start_date, end_date);
@@ -3431,7 +3440,14 @@ const ReportModel = {
           IFNULL(SUM(CASE WHEN lh.is_updated = 0 AND c.id IS NULL AND ula.name = 'Exploring' AND ${dateFilterInterested} THEN 1 ELSE 0 END), 0) as exploring_leads,
           IFNULL(SUM(CASE WHEN lh.is_updated = 0 AND c.id IS NULL AND ula.name = 'Not Responding' AND ${dateFilterInterested} THEN 1 ELSE 0 END), 0) as not_responding_leads,
           IFNULL(SUM(CASE WHEN lh.is_updated = 0 AND c.id IS NULL AND ula.name = 'Not Interested' AND ${dateFilterInterested} THEN 1 ELSE 0 END), 0) as not_interested_leads,
-          IFNULL(SUM(CASE WHEN c.id IS NOT NULL AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as joinings
+          IFNULL(SUM(CASE WHEN c.id IS NOT NULL AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as joinings,
+
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.in' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'acte.in',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'learnovita.com' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'learnovita.com',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.co.in' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'acte.co.in',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'acte.courses' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'acte.courses',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'Google Ads' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'Google Ads',
+          IFNULL(SUM(CASE WHEN l.domain_origin = 'careerfast.in' AND ${dateFilterAll} THEN 1 ELSE 0 END), 0) as 'careerfast.in'
           
         FROM lead_master AS l
         LEFT JOIN users AS au ON au.user_id = l.assigned_to
@@ -3473,7 +3489,98 @@ const ReportModel = {
            LEFT JOIN customers AS c ON c.lead_id = l.id
             left join branches as brss on brss.id = l.assigned_branch_id
         left join region as regn on regn.id = brss.region_id
+        LEFT JOIN users AS au ON au.user_id = l.assigned_to
+        LEFT JOIN branches AS aub ON aub.id = au.branch_id
+        LEFT JOIN region AS aur ON aur.id = aub.region_id
           WHERE c.id IS NULL ${dateFilterFollwUp} `;
+
+      let followupsNewQuery = `
+  SELECT
+    aur.id AS region_id,
+    aur.name AS region_name,
+
+    aub.id AS branch_id,
+    aub.name AS branch_name,
+
+    l.assigned_to AS user_id,
+    au.user_name AS user_name,
+
+    COUNT(lf.id) AS total_followups,
+
+    SUM(
+      CASE
+        WHEN lf.is_updated = 1 THEN 1
+        ELSE 0
+      END
+    ) AS follow_up_handled,
+
+    SUM(
+      CASE
+        WHEN lf.is_updated = 0 THEN 1
+        ELSE 0
+      END
+    ) AS follow_up_unhandled
+
+  FROM lead_follow_up_history AS lf
+
+  INNER JOIN lead_master AS l
+    ON l.id = lf.lead_id
+
+  LEFT JOIN customers AS c
+    ON c.lead_id = l.id
+
+  LEFT JOIN branches AS brss
+    ON brss.id = l.assigned_branch_id
+
+  LEFT JOIN region AS regn
+    ON regn.id = brss.region_id
+
+  LEFT JOIN users AS au
+    ON au.user_id = l.assigned_to
+
+  LEFT JOIN branches AS aub
+    ON aub.id = au.branch_id
+
+  LEFT JOIN region AS aur
+    ON aur.id = aub.region_id
+
+  WHERE c.id IS NULL ${dateFilterFollwUp}
+`;
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        const placeholders = user_ids.map(() => "?").join(", ");
+
+        followupsNewQuery += `
+    AND l.assigned_to IN (${placeholders})
+  `;
+
+        followupsNewQueryParams.push(...user_ids);
+      }
+
+      if (branch) {
+        followupsNewQuery += ` AND aub.id = ?`;
+        followupsNewQueryParams.push(branch);
+      }
+
+      if (region) {
+        followupsNewQuery += ` AND aur.id = ?`;
+        followupsNewQueryParams.push(region);
+      }
+
+      followupsNewQuery += `
+  GROUP BY
+    aur.id,
+    aur.name,
+    aub.id,
+    aub.name,
+    l.assigned_to,
+    au.user_name
+
+  ORDER BY
+    aur.id,
+    aub.id,
+    l.assigned_to
+`;
 
       let assignAndAwaitingQuery = `SELECT COUNT(l.id) AS total,
           IFNULL(SUM(CASE WHEN  l.is_reassigned = 1 AND ${dateReAsign} THEN 1 ELSE 0 END), 0) as assign_leads,
@@ -3489,6 +3596,8 @@ const ReportModel = {
                           lt.id = l.lead_type_id
                       LEFT JOIN users AS u ON
                           u.user_id = l.assigned_to
+                      LEFT JOIN branches AS aub ON aub.id = u.branch_id
+        LEFT JOIN region AS aur ON aur.id = aub.region_id
                       LEFT JOIN users AS ab ON
                           ab.user_id = l.user_id
                        left join branches as brss on brss.id = l.assigned_branch_id
@@ -3507,23 +3616,216 @@ const ReportModel = {
                           lt.id = l.lead_type_id
                       LEFT JOIN users AS u ON
                           u.user_id = l.assigned_to
+                      LEFT JOIN branches AS aub ON aub.id = u.branch_id
+        LEFT JOIN region AS aur ON aur.id = aub.region_id
                       LEFT JOIN users AS ab ON
                           ab.user_id = l.user_id
                        left join branches as brss on brss.id = l.assigned_branch_id
         left join region as regn on regn.id = brss.region_id
                       WHERE 1 = 1`;
 
-      // Handle user_ids parameter for both queries
+      // -----------------------------------------
+      // USER WISE: SAME LOGIC AS ORIGINAL BUCKET QUERY
+      // -----------------------------------------
+
+      let userWiseQuery = `
+        SELECT
+          aur.id AS region_id,
+          aur.name AS region_name,
+
+          aub.id AS branch_id,
+          aub.name AS branch_name,
+
+          l.assigned_to AS user_id,
+          au.user_name AS user_name,
+
+          IFNULL(
+            SUM(
+              CASE
+                WHEN ${dateFilterAll} THEN 1
+                ELSE 0
+              END
+            ), 0
+          ) AS all_total,
+
+          IFNULL(
+            SUM(
+              CASE
+                WHEN c.id IS NOT NULL AND ${dateFilterAll} THEN 1
+                ELSE 0
+              END
+            ), 0
+          ) AS joinings_total
+
+
+        FROM lead_master AS l
+
+        LEFT JOIN users AS au
+          ON au.user_id = l.assigned_to
+
+        LEFT JOIN branches AS brss
+          ON brss.id = l.assigned_branch_id
+
+        LEFT JOIN region AS regn
+          ON regn.id = brss.region_id
+
+        LEFT JOIN branches AS aub
+          ON aub.id = au.branch_id
+
+        LEFT JOIN region AS aur
+          ON aur.id = aub.region_id
+
+        LEFT JOIN customers AS c
+          ON c.lead_id = l.id
+
+        LEFT JOIN (
+          SELECT
+            lead_id,
+            MAX(id) AS max_id
+          FROM lead_follow_up_history 
+          GROUP BY lead_id
+        ) AS max_lh
+          ON max_lh.lead_id = l.id
+
+        LEFT JOIN lead_follow_up_history AS lh
+          ON lh.id = max_lh.max_id
+
+        LEFT JOIN lead_status AS ls
+          ON ls.id = l.lead_status_id
+
+        WHERE 1 = 1
+      `;
+
+      // SELECT date parameters: same order as SELECT placeholders
+      if (start_date && end_date) {
+        userWiseQueryParams.push(
+          start_date,
+          end_date,
+
+          start_date,
+          end_date,
+        );
+      }
+
+      // Same user + reassignment condition as original bucketCountQuery
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        const placeholders = user_ids.map(() => "?").join(", ");
+
+        userWiseQuery += `
+          AND l.assigned_to IN (${placeholders})
+          AND (
+            IFNULL(l.is_reassigned, 0) = 0
+            OR (
+              l.is_reassigned = 1
+              AND l.is_acknowledged = 1
+            )
+          )
+        `;
+
+        userWiseQueryParams.push(...user_ids);
+      }
+
+      // Same branch condition as original bucketCountQuery
+      if (branch) {
+        userWiseQuery += ` AND aub.id = ?`;
+        userWiseQueryParams.push(branch);
+      }
+
+      // Same region condition as original bucketCountQuery
+      if (region) {
+        userWiseQuery += ` AND aur.id = ?`;
+        userWiseQueryParams.push(region);
+      }
+
+      userWiseQuery += `
+        GROUP BY
+          aur.id,
+          aur.name,
+          aub.id,
+          aub.name,
+          l.assigned_to,
+          au.user_name
+
+        ORDER BY
+          aur.id,
+          aub.id,
+          l.assigned_to
+      `;
+
+      // -----------------------------------------
+      // ZERO COUNT USERS
+      // Separate query only for displaying users
+      // It does NOT calculate any lead totals
+      // -----------------------------------------
+
+      let userDirectoryQuery = `
+  SELECT
+    aur1.id AS region_id,
+    aur1.name AS region_name,
+    aub1.id AS branch_id,
+    aub1.name AS branch_name,
+    u.user_id,
+    u.user_name
+  FROM users AS u
+
+  LEFT JOIN branches AS aub1
+    ON aub1.id = u.branch_id
+
+  LEFT JOIN region AS aur1
+    ON aur1.id = aub1.region_id
+
+  WHERE
+    JSON_CONTAINS(
+      u.roles,
+      '{"role_id": 2}',
+      '$'
+    ) = 1
+
+    AND u.is_active = 1
+
+    AND (
+      u.user_id LIKE '%${CONSTANT_STATUS.CHENNAI}%'
+      OR u.user_id LIKE '%${CONSTANT_STATUS.BANGALORE}%'
+      OR u.user_id LIKE '%${CONSTANT_STATUS.ONLINE}%'
+    )
+`;
+
+      const userDirectoryParams = [];
+
+      if (Array.isArray(user_ids) && user_ids.length > 0) {
+        const placeholders = user_ids.map(() => "?").join(", ");
+
+        userDirectoryQuery += `
+          AND u.user_id IN (${placeholders})
+        `;
+
+        userDirectoryParams.push(...user_ids);
+      }
+
+      if (branch) {
+        userDirectoryQuery += ` AND aub1.id = ?`;
+        userDirectoryParams.push(branch);
+      }
+
+      if (region) {
+        userDirectoryQuery += ` AND aur1.id = ?`;
+        userDirectoryParams.push(region);
+      }
+
+      userDirectoryQuery += `
+        ORDER BY aur1.id, aub1.id, u.user_id
+      `;
+
       if (user_ids) {
         if (Array.isArray(user_ids) && user_ids.length > 0) {
           const placeholders = user_ids.map(() => "?").join(", ");
           bucketCountQuery += ` AND l.assigned_to IN (${placeholders}) AND (IFNULL(l.is_reassigned, 0) = 0 OR (l.is_reassigned = 1 AND l.is_acknowledged = 1))`;
-          openLeadsCountQuery += ` AND l.assigned_to IN (${placeholders}) AND (IFNULL(l.is_reassigned, 0) = 0 OR (l.is_reassigned = 1 AND l.is_acknowledged = 1))`;
+          // openLeadsCountQuery += ` AND l.assigned_to IN (${placeholders}) AND (IFNULL(l.is_reassigned, 0) = 0 OR (l.is_reassigned = 1 AND l.is_acknowledged = 1))`;
           followupQuery += ` AND l.assigned_to IN (${placeholders})`;
           assignAndAwaitingQuery += ` AND l.assigned_to IN (${placeholders})`;
           consignedQuery += ` AND (l.consigned_id IN (${placeholders}))`;
           bucketCountQueryParams.push(...user_ids);
-          openLeadsCountQueryParams.push(...user_ids);
+          //  openLeadsCountQueryParams.push(...user_ids);
           followupQueryParams.push(...user_ids);
           assignAndAwaitingParam.push(...user_ids);
           consignedParam.push(...user_ids);
@@ -3531,11 +3833,11 @@ const ReportModel = {
       }
 
       if (branch) {
-        bucketCountQuery += ` AND l.assigned_branch_id = ?`;
-        openLeadsCountQuery += ` AND l.assigned_branch_id = ?`;
-        followupQuery += ` AND l.assigned_branch_id  = ?`;
-        assignAndAwaitingQuery += ` AND l.assigned_branch_id = ?`;
-        consignedQuery += ` AND l.assigned_branch_id  = ?`;
+        bucketCountQuery += ` AND aub.id = ?`;
+        openLeadsCountQuery += ` AND aub.id  = ?`;
+        followupQuery += ` AND aub.id   = ?`;
+        assignAndAwaitingQuery += ` AND aub.id  = ?`;
+        consignedQuery += ` AND aub.id   = ?`;
         bucketCountQueryParams.push(branch);
         openLeadsCountQueryParams.push(branch);
         followupQueryParams.push(branch);
@@ -3544,11 +3846,11 @@ const ReportModel = {
       }
 
       if (region) {
-        bucketCountQuery += ` AND regn.id = ?`;
-        openLeadsCountQuery += ` AND regn.id  = ?`;
-        followupQuery += ` AND regn.id   = ?`;
-        assignAndAwaitingQuery += ` AND regn.id = ?`;
-        consignedQuery += ` AND regn.id = ?`;
+        bucketCountQuery += ` AND aur.id = ?`;
+        openLeadsCountQuery += ` AND aur.id  = ?`;
+        followupQuery += ` AND aur.id   = ?`;
+        assignAndAwaitingQuery += ` AND aur.id = ?`;
+        consignedQuery += ` AND aur.id = ?`;
         bucketCountQueryParams.push(region);
         openLeadsCountQueryParams.push(region);
         followupQueryParams.push(region);
@@ -3562,20 +3864,259 @@ const ReportModel = {
       let assignAndAwaitingResult;
       let consignedResult;
 
-      const [bucketRes, openRes, followUp, assign, consigned] =
-        await Promise.all([
-          pool.query(bucketCountQuery, bucketCountQueryParams),
-          pool.query(openLeadsCountQuery, openLeadsCountQueryParams),
-          pool.query(followupQuery, followupQueryParams),
-          pool.query(assignAndAwaitingQuery, assignAndAwaitingParam),
-          pool.query(consignedQuery, consignedParam),
-        ]);
+      const [
+        bucketRes,
+        openRes,
+        followUp,
+        assign,
+        consigned,
+        userWiseRes,
+        userDirectoryRes,
+        followupsNewRes,
+      ] = await Promise.all([
+        pool.query(bucketCountQuery, bucketCountQueryParams),
+        pool.query(openLeadsCountQuery, openLeadsCountQueryParams),
+        pool.query(followupQuery, followupQueryParams),
+        pool.query(assignAndAwaitingQuery, assignAndAwaitingParam),
+        pool.query(consignedQuery, consignedParam),
+        pool.query(userWiseQuery, userWiseQueryParams),
+        pool.query(userDirectoryQuery, userDirectoryParams),
+        pool.query(followupsNewQuery, followupsNewQueryParams),
+      ]);
 
       bucketCountResult = bucketRes[0];
       openLeadsCountResult = openRes[0];
       follwUpCountsResult = followUp[0];
       assignAndAwaitingResult = assign[0];
       consignedResult = consigned[0];
+
+      const userWiseRows = userWiseRes[0];
+      const userDirectoryRows = userDirectoryRes[0];
+      const followupsNewRows = followupsNewRes[0];
+
+      // Add zero-count directory users.
+      // Actual counts come ONLY from userWiseRows.
+      const hierarchyRows = [
+        ...userDirectoryRows.map((row) => ({
+          ...row,
+          all_total: 0,
+          joinings_total: 0,
+        })),
+        ...userWiseRows,
+      ];
+
+      const followupsHierarchyRows = [
+        ...userDirectoryRows.map((row) => ({
+          ...row,
+          total_followups: 0,
+          follow_up_handled: 0,
+          follow_up_unhandled: 0,
+        })),
+
+        ...followupsNewRows,
+      ];
+
+      // -----------------------------------------
+      // BUILD USER WISE HIERARCHY
+      // -----------------------------------------
+
+      const buildUserWiseHierarchy = (countKey) => {
+        const regionMap = new Map();
+
+        for (const row of hierarchyRows) {
+          const regionKey = row.region_id ?? "null";
+          const branchKey = row.branch_id ?? "null";
+
+          if (!regionMap.has(regionKey)) {
+            regionMap.set(regionKey, {
+              region_id: row.region_id,
+              region_name: row.region_name,
+              total: 0,
+              branches: [],
+              branchMap: new Map(),
+            });
+          }
+
+          const regionData = regionMap.get(regionKey);
+
+          if (!regionData.branchMap.has(branchKey)) {
+            const branchData = {
+              branch_id: row.branch_id,
+              branch_name: row.branch_name,
+              leads_count: 0,
+              users: [],
+              userMap: new Map(),
+            };
+
+            regionData.branchMap.set(branchKey, branchData);
+            regionData.branches.push(branchData);
+          }
+
+          const branchData = regionData.branchMap.get(branchKey);
+
+          const userKey = row.user_id;
+
+          if (!branchData.userMap.has(userKey)) {
+            const userData = {
+              user_id: row.user_id,
+              user_name: row.user_name,
+              leads_count: 0,
+            };
+
+            branchData.userMap.set(userKey, userData);
+            branchData.users.push(userData);
+          }
+
+          const userData = branchData.userMap.get(userKey);
+          const count = Number(row[countKey] || 0);
+
+          // userData.total += count;
+          userData.leads_count += count;
+
+          //branchData.total += count;
+          branchData.leads_count += count;
+
+          regionData.total += count;
+        }
+
+        return {
+          total: [...regionMap.values()].reduce(
+            (sum, region) => sum + region.total,
+            0,
+          ),
+
+          user_leads_counts: [...regionMap.values()].map((region) => {
+            const { branchMap, ...regionResult } = region;
+
+            return {
+              ...regionResult,
+              branches: region.branches.map((branch) => {
+                const { userMap, ...branchResult } = branch;
+                return branchResult;
+              }),
+            };
+          }),
+        };
+      };
+
+      const allNewResult = buildUserWiseHierarchy("all_total");
+
+      const joiningsNewResult = buildUserWiseHierarchy("joinings_total");
+
+      const buildFollowupsNewHierarchy = () => {
+        const regionMap = new Map();
+
+        for (const row of followupsHierarchyRows) {
+          const regionKey = row.region_id ?? "null";
+          const branchKey = row.branch_id ?? "null";
+          const userKey = row.user_id ?? "null";
+
+          if (!regionMap.has(regionKey)) {
+            regionMap.set(regionKey, {
+              region_id: row.region_id,
+              region_name: row.region_name,
+
+              total_followups: 0,
+              follow_up_handled: 0,
+              follow_up_unhandled: 0,
+
+              branches: [],
+              branchMap: new Map(),
+            });
+          }
+
+          const regionData = regionMap.get(regionKey);
+
+          if (!regionData.branchMap.has(branchKey)) {
+            const branchData = {
+              branch_id: row.branch_id,
+              branch_name: row.branch_name,
+
+              total_followups: 0,
+              follow_up_handled: 0,
+              follow_up_unhandled: 0,
+
+              users: [],
+              userMap: new Map(),
+            };
+
+            regionData.branchMap.set(branchKey, branchData);
+            regionData.branches.push(branchData);
+          }
+
+          const branchData = regionData.branchMap.get(branchKey);
+
+          if (!branchData.userMap.has(userKey)) {
+            const userData = {
+              user_id: row.user_id,
+              user_name: row.user_name,
+
+              total_followups: 0,
+              follow_up_handled: 0,
+              follow_up_unhandled: 0,
+            };
+
+            branchData.userMap.set(userKey, userData);
+            branchData.users.push(userData);
+          }
+
+          const userData = branchData.userMap.get(userKey);
+
+          const totalFollowups = Number(row.total_followups || 0);
+          const handled = Number(row.follow_up_handled || 0);
+          const unhandled = Number(row.follow_up_unhandled || 0);
+
+          // USER TOTALS
+          userData.total_followups += totalFollowups;
+          userData.follow_up_handled += handled;
+          userData.follow_up_unhandled += unhandled;
+
+          // BRANCH TOTALS
+          branchData.total_followups += totalFollowups;
+          branchData.follow_up_handled += handled;
+          branchData.follow_up_unhandled += unhandled;
+
+          // REGION TOTALS
+          regionData.total_followups += totalFollowups;
+          regionData.follow_up_handled += handled;
+          regionData.follow_up_unhandled += unhandled;
+        }
+
+        const userLeadsCounts = [...regionMap.values()].map((region) => {
+          const { branchMap, ...regionResult } = region;
+
+          return {
+            ...regionResult,
+
+            branches: region.branches.map((branch) => {
+              const { userMap, ...branchResult } = branch;
+
+              return branchResult;
+            }),
+          };
+        });
+
+        return {
+          total_followups: userLeadsCounts.reduce(
+            (sum, region) => sum + region.total_followups,
+            0,
+          ),
+
+          follow_up_handled: userLeadsCounts.reduce(
+            (sum, region) => sum + region.follow_up_handled,
+            0,
+          ),
+
+          follow_up_unhandled: userLeadsCounts.reduce(
+            (sum, region) => sum + region.follow_up_unhandled,
+            0,
+          ),
+
+          user_leads_counts: userLeadsCounts,
+        };
+      };
+
+      const followupsNewResult = buildFollowupsNewHierarchy();
 
       const response = {
         bucket_counts: {
@@ -3588,8 +4129,13 @@ const ReportModel = {
           ),
           followup_leads: parseInt(bucketCountResult[0]?.followup_leads || 0),
           joinings: parseInt(bucketCountResult[0]?.joinings || 0),
-          open_leads: parseInt(assignAndAwaitingResult[0]?.open_leads || 0),
+          open_leads: parseInt(openLeadsCountResult[0]?.open_leads || 0),
         },
+
+        all_new: allNewResult,
+        joinings_new: joiningsNewResult,
+        followup_leads_new: followupsNewResult,
+
         source_counts: {
           call: parseInt(bucketCountResult[0]?.call || 0),
           direct: parseInt(bucketCountResult[0]?.direct || 0),
@@ -3609,6 +4155,19 @@ const ReportModel = {
           call: parseInt(bucketCountResult[0]?.call_sub || 0),
           whatsapp_smo: parseInt(bucketCountResult[0]?.whatsapp_smo || 0),
           google_ads: parseInt(bucketCountResult[0]?.google_ads || 0),
+        },
+
+        domain_origins: {
+          "acte.in": parseInt(bucketCountResult[0]?.["acte.in"] || 0),
+          "learnovita.com": parseInt(
+            bucketCountResult[0]?.["learnovita.com"] || 0,
+          ),
+          "acte.co.in": parseInt(bucketCountResult[0]?.["acte.co.in"] || 0),
+          "acte.courses": parseInt(bucketCountResult[0]?.["acte.courses"] || 0),
+          "Google Ads": parseInt(bucketCountResult[0]?.["Google Ads"] || 0),
+          "careerfast.in": parseInt(
+            bucketCountResult[0]?.["careerfast.in"] || 0,
+          ),
         },
 
         valid_lead_actions: {
@@ -3742,6 +4301,194 @@ const ReportModel = {
         percentage: percentage,
       };
     } catch (error) {
+      throw new Error(error.message);
+    }
+  },
+
+  getPreSalesDetailsReportsCounts: async (
+    start_date,
+    end_date,
+    user_ids,
+    branch,
+    region,
+    date_type = "day",
+  ) => {
+    try {
+      // -----------------------------------------
+      // 1. VALIDATION
+      // -----------------------------------------
+
+      if (!start_date || !end_date) {
+        throw new Error("start_date and end_date are required");
+      }
+
+      const requestedStart = new Date(`${start_date}T00:00:00Z`);
+      const requestedEnd = new Date(`${end_date}T00:00:00Z`);
+
+      if (
+        Number.isNaN(requestedStart.getTime()) ||
+        Number.isNaN(requestedEnd.getTime())
+      ) {
+        throw new Error("Invalid start_date or end_date");
+      }
+
+      if (requestedStart > requestedEnd) {
+        throw new Error("start_date cannot be greater than end_date");
+      }
+
+      const reportType = String(date_type || "day")
+        .trim()
+        .toLowerCase();
+
+      if (!["day", "month"].includes(reportType)) {
+        throw new Error("date_type must be day or month");
+      }
+
+      // -----------------------------------------
+      // 2. CONCURRENCY HELPER
+      // -----------------------------------------
+
+      const CONCURRENCY_LIMIT = 4;
+
+      const runWithConcurrency = async (items, concurrency, worker) => {
+        const results = new Array(items.length);
+        let nextIndex = 0;
+
+        const workerCount = Math.min(concurrency, items.length);
+
+        const workers = Array.from({ length: workerCount }, async () => {
+          while (true) {
+            const index = nextIndex++;
+
+            if (index >= items.length) {
+              break;
+            }
+
+            results[index] = await worker(items[index], index);
+          }
+        });
+
+        await Promise.all(workers);
+
+        return results;
+      };
+
+      // -----------------------------------------
+      // 3. DATE-WISE REPORT
+      // -----------------------------------------
+
+      if (reportType === "day") {
+        const datePeriods = [];
+
+        const currentDate = new Date(requestedStart);
+
+        while (currentDate <= requestedEnd) {
+          datePeriods.push(currentDate.toISOString().slice(0, 10));
+
+          currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+        }
+
+        const dateWiseReports = await runWithConcurrency(
+          datePeriods,
+          CONCURRENCY_LIMIT,
+          async (formattedDate) => {
+            const report = await ReportModel.getPreSalesReportsCounts(
+              formattedDate,
+              formattedDate,
+              user_ids,
+              branch,
+              region,
+            );
+
+            return {
+              date: formattedDate,
+              ...report,
+            };
+          },
+        );
+
+        return {
+          date_wise_reports: dateWiseReports,
+        };
+      }
+
+      // -----------------------------------------
+      // 4. MONTH-WISE REPORT
+      // CUSTOM MONTH: 26TH TO 25TH
+      // -----------------------------------------
+
+      const monthPeriods = [];
+
+      let monthStart = new Date(requestedStart);
+
+      if (monthStart.getUTCDate() < 26) {
+        monthStart.setUTCMonth(monthStart.getUTCMonth() - 1);
+      }
+
+      monthStart.setUTCDate(26);
+
+      while (monthStart <= requestedEnd) {
+        const monthEnd = new Date(monthStart);
+
+        monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1);
+        monthEnd.setUTCDate(25);
+
+        const actualStart =
+          monthStart < requestedStart ? requestedStart : monthStart;
+
+        const actualEnd = monthEnd > requestedEnd ? requestedEnd : monthEnd;
+
+        const formattedStart = actualStart.toISOString().slice(0, 10);
+
+        const formattedEnd = actualEnd.toISOString().slice(0, 10);
+
+        const monthLabel = monthEnd.toLocaleString("en-US", {
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC",
+        });
+
+        monthPeriods.push({
+          month: monthLabel,
+          start_date: formattedStart,
+          end_date: formattedEnd,
+        });
+
+        monthStart = new Date(monthEnd);
+        monthStart.setUTCDate(26);
+      }
+
+      // -----------------------------------------
+      // 5. EXECUTE MONTHS
+      // -----------------------------------------
+
+      const monthWiseReports = await runWithConcurrency(
+        monthPeriods,
+        CONCURRENCY_LIMIT,
+        async (period) => {
+          const report = await ReportModel.getPreSalesReportsCounts(
+            period.start_date,
+            period.end_date,
+            user_ids,
+            branch,
+            region,
+          );
+
+          return {
+            month: period.month,
+            start_date: period.start_date,
+            end_date: period.end_date,
+            ...report,
+          };
+        },
+      );
+
+      return {
+        month_wise_reports: monthWiseReports,
+      };
+    } catch (error) {
+      console.error("getPreSalesDetailsReportsCounts Error:", error);
+
       throw new Error(error.message);
     }
   },
@@ -9714,6 +10461,37 @@ LIMIT 10`;
       }
       const [serverResult] = await pool.query(serverMain, servermaniparam);
 
+      const ticketsQueryParams = [];
+
+      let ticketsQuery = `SELECT
+                          COUNT(t.ticket_id) AS total_tickets_counts
+                        FROM tickets AS t
+                        WHERE 1 = 1 `;
+
+      if (start_date && end_date) {
+        const dateFilter = ` AND CAST(t.created_at AS DATE) BETWEEN ? AND ?`;
+
+        ticketsQuery += dateFilter;
+
+        ticketsQueryParams.push(start_date, end_date);
+      }
+
+      //     if (Array.isArray(user_ids) && user_ids.length > 0) {
+      //       const placeholders = user_ids.map(() => "?").join(",");
+
+      //       const userFilter = `
+      //   AND (
+      //     t.manager_id IN (${placeholders})
+      //     OR t.ra_id IN (${placeholders})
+      //   )
+      // `;
+
+      //       ticketsQuery += userFilter;
+
+      //       ticketsQueryParams.push(...user_ids, ...user_ids);
+      //     }
+      const [totalTickets] = await pool.query(ticketsQuery, ticketsQueryParams);
+
       // Response
       return {
         bucket_counts: {
@@ -9725,6 +10503,9 @@ LIMIT 10`;
           ),
           all_server_trans_counts: parseInt(
             serverResult[0]?.all_server_trans_counts || 0,
+          ),
+          total_tickets_counts: parseInt(
+            totalTickets[0]?.total_tickets_counts || 0,
           ),
         },
       };

@@ -298,6 +298,35 @@ const getPreSalesReportsCounts = async (request, response) => {
     });
   }
 };
+const getPreSalesDetailsReportsCounts = async (request, response) => {
+  const {
+    start_date,
+    end_date,
+    user_ids,
+    branch,
+    region,
+    date_type = "day",
+  } = request.body;
+  try {
+    const leads = await ReportModel.getPreSalesDetailsReportsCounts(
+      start_date,
+      end_date,
+      user_ids,
+      branch,
+      region,
+      date_type,
+    );
+    return response.status(200).send({
+      message: "PreSales date wise Reports counts fetched successfully",
+      data: leads,
+    });
+  } catch (error) {
+    response.status(500).send({
+      message: "Error while fetching reports counts",
+      details: error.message,
+    });
+  }
+};
 
 const getAdmissionsReportsCounts = async (request, response) => {
   const { start_date, end_date, user_ids, branch, region, mode_of_class } =
@@ -749,6 +778,7 @@ module.exports = {
   getTopPerformingReport,
   getRegionWiseFinance,
   getPreSalesReportsCounts,
+  getPreSalesDetailsReportsCounts,
   getAdmissionsReportsCounts,
   getAdmissionsDetailsReportsCounts,
   getCustomersReportsCounts,
